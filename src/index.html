@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mini Browser Core</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script type="module" src="/main.js" defer></script>
+</head>
+<body>
+  <div id="app">
+    <!-- Верхняя панель управления -->
+    <header class="toolbar">
+      <button id="btn-back" title="Назад">←</button>
+      <button id="btn-forward" title="Вперед">→</button>
+      <button id="btn-reload" title="Обновить">↻</button>
+      
+      <form id="url-form">
+        <input 
+          type="text" 
+          id="url-input" 
+          placeholder="Введите URL или поисковый запрос..." 
+          autocomplete="off"
+        />
+        <button type="submit">Перейти</button>
+      </form>
+    </header>
+
+    <!-- Область отображения контента -->
+    <main class="view-container">
+      <iframe id="web-view" src="about:blank" frameborder="0"></iframe>
+    </main>
+  </div>
+</body>
+</html>
