@@ -5,20 +5,23 @@
   "build": {
     "frontendDist": "../src"
   },
-"app": {
+  "app": {
     "withGlobalTauri": true,
     "windows": [
       {
         "label": "main",
-        "title": "browser",
-        "width": 800,
-        "height": 600
+        "title": "Core Browser",
+        "width": 1200,
+        "height": 800,
+        "resizable": true,
+        "decorations": false,
+      "transparent": false
       }
     ],
     "security": {
-    "csp": null,
-    "capabilities": ["default"]
-  }
+      "csp": null,
+      "capabilities": ["default"]
+    }
   },
   "bundle": {
     "active": true,

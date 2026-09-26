@@ -3,33 +3,44 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mini Browser Core</title>
+  <title>Core Browser</title>
   <link rel="stylesheet" href="styles.css" />
   <script type="module" src="/main.js" defer></script>
 </head>
 <body>
   <div id="app">
-    <!-- Верхняя панель управления -->
-    <header class="toolbar">
-      <button id="btn-back" title="Назад">←</button>
-      <button id="btn-forward" title="Вперед">→</button>
-      <button id="btn-reload" title="Обновить">↻</button>
+    <!-- Собственный заголовок окна -->
+    <div id="titlebar">
+      <button id="btn-home" type="button" title="На главную">🏠</button>
       
+      <!-- Зона, за которую можно перетаскивать окно по экрану -->
+      <div id="titlebar-drag-region" data-tauri-drag-region>
+        <span class="app-title">Core Browser</span>
+      </div>
+
+      <!-- Кнопки управления окном Windows -->
+      <div class="window-controls">
+        <button id="titlebar-minimize" title="Свернуть">─</button>
+        <button id="titlebar-maximize" title="Развернуть">🗖</button>
+        <button id="titlebar-close" title="Закрыть" class="btn-close">✕</button>
+      </div>
+    </div>
+
+    <!-- Панель навигации и плагинов -->
+    <header class="toolbar">
       <form id="url-form">
         <input 
           type="text" 
           id="url-input" 
-          placeholder="Введите URL или поисковый запрос..." 
+          placeholder="Введите URL или запрос..." 
           autocomplete="off"
         />
         <button type="submit">Перейти</button>
       </form>
-    </header>
 
-    <!-- Область отображения контента -->
-    <main class="view-container">
-      <iframe id="web-view" src="about:blank" frameborder="0"></iframe>
-    </main>
+      <div id="plugins-container"></div>
+      <button id="btn-plugin" type="button">+ Плагин (.js)</button>
+    </header>
   </div>
 </body>
 </html>
