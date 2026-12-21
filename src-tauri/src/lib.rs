@@ -4,14 +4,6 @@ use tauri::{Manager, WindowEvent};
 static TAB_COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 #[tauri::command]
-async fn open_url(app: tauri::AppHandle, url: String) -> Result<(), String> {
-    let window = app.get_webview_window("main").ok_or("Главное окно не найдено")?;
-    let parsed_url = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
-    window.navigate(parsed_url).map_err(|e| e.to_string())?;
-    Ok(())
-}
-
-#[tauri::command]
 async fn inject_plugin(app: tauri::AppHandle, script_code: String, label: Option<String>) -> Result<(), String> {
     let target = label.as_deref().unwrap_or("main");
     let window = app.get_webview_window(target).ok_or("Вкладка не найдена")?;
@@ -45,8 +37,8 @@ async fn create_tab_webview(app: tauri::AppHandle, url: String) -> Result<String
     let size = main_win.inner_size().map_err(|e| e.to_string())?;
     let scale_factor = main_win.scale_factor().map_err(|e| e.to_string())?;
 
-    // Смещение на 112px: заголовок + панель + вкладки рабочей области с учетом DPI масштабирования
-    let top_offset = (112.0 * scale_factor) as i32;
+    // Смещение на 32px: только заголовок окна, остальное — белый холст с учетом DPI масштабирования
+    let top_offset = (32.0 * scale_factor) as i32;
     let target_x = pos.x;
     let target_y = pos.y + top_offset;
     let target_w = size.width;
@@ -115,7 +107,7 @@ fn sync_tabs(app: &tauri::AppHandle) {
             main_win.inner_size(),
             main_win.scale_factor(),
         ) {
-            let top_offset = (112.0 * scale_factor) as i32;
+            let top_offset = (32.0 * scale_factor) as i32;
             let target_x = pos.x;
             let target_y = pos.y + top_offset;
             let target_w = size.width;
@@ -152,7 +144,6 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            open_url,
             inject_plugin,
             start_drag,
             create_tab_webview,

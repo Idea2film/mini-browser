@@ -1,0 +1,18 @@
+{
+  "manifest": {
+    "id": "modhub.search",
+    "name": "Поисковик",
+    "version": "0.1.0",
+    "description": "Открывает страницы и ищет в интернете в своём окне плагина.",
+    "icon": "🔎",
+    "permissions": [
+      "network:fetch"
+    ],
+    "services": [
+      "search"
+    ],
+    "dependsOn": []
+  },
+  "code": "(() => { alert('Поисковик: плагин установлен и ждёт своё окно.'); })();",
+  "signature": "wV6C0awjvo__kKGUC85xaUIh1IadofvbHsTnC9a8aRDuTg_Rx5ZLzZdmK4w8GY7pCgqSuHPApjO5hmfdP6VdDg"
+}

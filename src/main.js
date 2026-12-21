@@ -1,115 +1,55 @@
+// ModHub core 0.02: белый холст.
+// Ядро умеет только находить и присоединять модули: показать установленные
+// плагины иконками, установить новый с проверкой паспорта и подписи.
+// Поиск, вкладки, профиль и внешний вид — плагины, а не функции ядра.
 import {
-  canInjectIntoPage,
   describePermissions,
   missingDependencies,
   normalizeLegacyPlugin,
   normalizePluginPackage,
 } from "./core/manifest.js";
-import { createProfile, profileDiff } from "./core/profile.js";
 import { verifyPluginSignature } from "./core/signature.js";
 import { MODHUB_PUBLIC_KEY } from "./core/trust.js";
+import { detectLanguage, pluginDescription, pluginName, setLanguage, t } from "./core/i18n.js";
 
-const { invoke } = window.__TAURI__.core;
 const { getCurrentWindow } = window.__TAURI__.window;
 const appWindow = getCurrentWindow();
-
 const PLUGINS_KEY = "installed_plugins_v2";
 const LEGACY_PLUGINS_KEY = "installed_plugins";
 
 window.addEventListener("DOMContentLoaded", () => {
-  const urlForm = document.querySelector("#url-form");
-  const urlInput = document.querySelector("#url-input");
-  const btnPlugin = document.querySelector("#btn-plugin");
-  const btnHome = document.querySelector("#btn-home");
-  const btnProfileExport = document.querySelector("#btn-profile-export");
-  const btnProfileImport = document.querySelector("#btn-profile-import");
-  const pluginsContainer = document.querySelector("#plugins-container");
-  const tabsBar = document.querySelector("#tabs-bar");
-
-  // --- Вкладки ---
-  // Страницы открываются в дочерних вебвью (create_tab_webview в Rust),
-  // а не навигацией главного окна: оболочка, плагины и профиль не теряются.
-  const tabs = [];
-  let activeTabLabel = null;
-
-  function renderTabs() {
-    tabsBar.innerHTML = "";
-    for (const tab of tabs) {
-      const item = document.createElement("div");
-      item.className = "tab-item" + (tab.label === activeTabLabel ? " active" : "");
-
-      const title = document.createElement("button");
-      title.className = "tab-title";
-      title.textContent = tab.title;
-      title.title = tab.url;
-      title.onclick = () => switchTab(tab.label);
-
-      const close = document.createElement("button");
-      close.className = "tab-close";
-      close.textContent = "✕";
-      close.title = "Закрыть вкладку";
-      close.onclick = (event) => {
-        event.stopPropagation();
-        closeTab(tab.label);
-      };
-
-      item.append(title, close);
-      tabsBar.appendChild(item);
-    }
+  const canvasPlugins = document.querySelector("#canvas-plugins");
+  const btnAddPlugin = document.querySelector("#btn-add-plugin");
+  const installSheet = document.querySelector("#install-sheet");
+  const installClose = document.querySelector("#install-close");
+  const btnInstallLocal = document.querySelector("#btn-install-local");
+  const catalogEl = document.querySelector("#catalog");
+  const languageSelect = document.querySelector("#language-select");
+  let lang = detectLanguage();
+  languageSelect.value = lang;
+  function applyLanguage() {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === "he" ? "rtl" : "ltr";
+    document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(lang, el.dataset.i18n); });
+    btnAddPlugin.title = t(lang, "start");
+    btnAddPlugin.setAttribute("aria-label", t(lang, "start"));
+    document.querySelector("#btn-close-app").title = t(lang, "leave");
+    document.querySelector("#btn-close-app").setAttribute("aria-label", t(lang, "leave"));
   }
-
-  async function openTab(url) {
-    const label = await invoke("create_tab_webview", { url });
-    let title = url;
-    try { title = new URL(url).hostname || url; } catch { /* оставляем URL */ }
-    tabs.push({ label, url, title });
-    activeTabLabel = label;
-    renderTabs();
-  }
-
-  async function switchTab(label) {
-    await invoke("switch_tab_webview", { activeLabel: label });
-    activeTabLabel = label;
-    const tab = tabs.find((item) => item.label === label);
-    if (tab) urlInput.value = tab.url;
-    renderTabs();
-  }
-
-  async function closeTab(label) {
-    await invoke("close_tab_webview", { label });
-    const index = tabs.findIndex((item) => item.label === label);
-    if (index >= 0) tabs.splice(index, 1);
-    if (activeTabLabel === label) {
-      activeTabLabel = tabs.length ? tabs[tabs.length - 1].label : null;
-      if (activeTabLabel) await invoke("switch_tab_webview", { activeLabel: activeTabLabel });
-    }
-    renderTabs();
-  }
-
-  // --- Управление кастомным окном ---
-  document.getElementById("titlebar-minimize").addEventListener("click", () => appWindow.minimize());
-  document.getElementById("titlebar-maximize").addEventListener("click", async () => {
-    if (await appWindow.isMaximized()) appWindow.unmaximize();
-    else appWindow.maximize();
-  });
-  document.getElementById("titlebar-close").addEventListener("click", () => appWindow.close());
-
-  // --- Кнопка "Домой": закрыть все вкладки, оболочка остаётся ---
-  btnHome.addEventListener("click", async () => {
-    await invoke("close_all_tabs").catch(() => {});
-    tabs.length = 0;
-    activeTabLabel = null;
-    urlInput.value = "";
-    renderTabs();
+  languageSelect.addEventListener("change", () => {
+    lang = languageSelect.value;
+    setLanguage(lang);
+    applyLanguage();
+    if (!installSheet.classList.contains("hidden")) renderCatalog();
   });
 
-  // --- Плагины с паспортами ---
+  document.getElementById("btn-close-app").addEventListener("click", async () => { try { await appWindow.close(); } catch (err) { alert("Не удалось закрыть ModHub: " + err); } });
+
   function getSavedPlugins() {
     try {
       const current = JSON.parse(localStorage.getItem(PLUGINS_KEY) || "null");
       if (Array.isArray(current)) return current;
-    } catch { /* повреждённые данные не должны ломать оболочку */ }
-    // Миграция старого формата {name, code} в плагины с паспортами.
+    } catch { /* повреждённые данные не должны ломать холст */ }
     try {
       const legacy = JSON.parse(localStorage.getItem(LEGACY_PLUGINS_KEY) || "[]");
       if (Array.isArray(legacy) && legacy.length) {
@@ -128,48 +68,32 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 
   function renderPlugins() {
-    pluginsContainer.innerHTML = "";
-    const plugins = getSavedPlugins();
-    plugins.forEach((plugin, index) => {
-      const pluginTag = document.createElement("div");
-      pluginTag.className = "plugin-tag";
-
-      const runBtn = document.createElement("button");
-      runBtn.className = "btn-run-plugin";
-      runBtn.textContent = `🧩 ${plugin.manifest.name}`;
-      runBtn.title = `${plugin.manifest.id} v${plugin.manifest.version}\n${describePermissions(plugin.grantedPermissions || [])}`;
-      runBtn.onclick = () => runPlugin(plugin);
-
-      const delBtn = document.createElement("button");
-      delBtn.className = "btn-del-plugin";
-      delBtn.textContent = "✕";
-      delBtn.title = "Удалить плагин";
-      delBtn.onclick = (event) => {
-        event.stopPropagation();
-        const next = getSavedPlugins();
-        next.splice(index, 1);
-        savePlugins(next);
-        renderPlugins();
+    canvasPlugins.innerHTML = "";
+    for (const plugin of getSavedPlugins()) {
+      const card = document.createElement("button");
+      card.className = "canvas-plugin";
+      card.type = "button";
+      card.title = `${plugin.manifest.id} v${plugin.manifest.version}\n${describePermissions(plugin.grantedPermissions || [])}`;
+      const icon = document.createElement("span");
+      icon.className = "icon";
+      icon.textContent = plugin.manifest.icon || "🧩";
+      const name = document.createElement("span");
+      name.textContent = pluginName(lang, plugin.manifest);
+      card.append(icon, name);
+      if (plugin.signed) {
+        const signed = document.createElement("span");
+        signed.className = "signed";
+        signed.textContent = "✅ подписан ModHub";
+        card.appendChild(signed);
+      }
+      card.onclick = () => {
+        alert(
+          `«${plugin.manifest.name}» установлен.\n\n` +
+          "Своё окно плагина появится вместе с плагинами вкладок и поисковика: " +
+          "ядро только присоединяет модули и не дублирует их работу.",
+        );
       };
-
-      pluginTag.append(runBtn, delBtn);
-      pluginsContainer.appendChild(pluginTag);
-    });
-  }
-
-  async function runPlugin(plugin) {
-    if (!canInjectIntoPage(plugin)) {
-      alert(`Плагину «${plugin.manifest.name}» не выдано разрешение на выполнение кода на странице.`);
-      return;
-    }
-    if (!activeTabLabel) {
-      alert("Сначала откройте страницу во вкладке, потом запускайте плагин.");
-      return;
-    }
-    try {
-      await invoke("inject_plugin", { scriptCode: plugin.code, label: activeTabLabel });
-    } catch (err) {
-      alert("Ошибка запуска плагина: " + err);
+      canvasPlugins.appendChild(card);
     }
   }
 
@@ -188,7 +112,124 @@ window.addEventListener("DOMContentLoaded", () => {
     return true;
   }
 
-  btnPlugin.addEventListener("click", () => {
+  async function confirmAndInstallPackage(pkg) {
+    const candidate = normalizePluginPackage(pkg);
+    const trust = await verifyPluginSignature(pkg, MODHUB_PUBLIC_KEY);
+    candidate.signed = trust === "signed";
+    const trustLine = trust === "signed"
+      ? "✅ Подписан ModHub: протестировано, вирусов нет, баги исправим."
+      : trust === "invalid"
+        ? "⛔ Подпись не сходится: плагин изменён после подписи или подписан чужим ключом."
+        : "⚠️ Без подписи ModHub: установка на ваш риск.";
+    const ok = confirm(
+      `Установить «${candidate.manifest.name}» v${candidate.manifest.version}?\n` +
+      `${candidate.manifest.description}\n\n${trustLine}\n\nПросит доступ:\n` +
+      `${describePermissions(candidate.manifest.permissions)}`,
+    );
+    if (!ok) return false;
+    if (installPlugin(candidate)) {
+      installSheet.classList.add("hidden");
+      alert(`Плагин «${candidate.manifest.name}» установлен.`);
+      return true;
+    }
+    return false;
+  }
+
+  function compareVersions(a, b) {
+    const pa = String(a).split(".").map((part) => parseInt(part, 10) || 0);
+    const pb = String(b).split(".").map((part) => parseInt(part, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+      if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+    }
+    return 0;
+  }
+
+  // Каталог формируется из реальных пакетов src/catalog/*.plugin.json,
+  // индекс собирает tools/build-catalog.mjs. Руками список не рисуется.
+  // Вид как установка и удаление программ: один столбик, иконка слева,
+  // описание и дата справа, кнопки установить / обновить / удалить.
+  async function renderCatalog() {
+    catalogEl.innerHTML = "";
+    try {
+      const response = await fetch("catalog/index.json");
+      const catalog = await response.json();
+      const installed = new Map(getSavedPlugins().map((plugin) => [plugin.manifest.id, plugin]));
+      for (const entry of catalog.plugins) {
+        const row = document.createElement("div");
+        row.className = "catalog-row";
+
+        const icon = document.createElement("div");
+        icon.className = "catalog-icon";
+        icon.textContent = entry.icon || "🧩";
+
+        const main = document.createElement("div");
+        main.className = "catalog-main";
+        const title = document.createElement("div");
+        title.className = "catalog-title";
+        title.textContent = pluginName(lang, entry);
+        const desc = document.createElement("div");
+        desc.className = "catalog-desc";
+        desc.textContent = pluginDescription(lang, entry);
+        const meta = document.createElement("div");
+        meta.className = "catalog-meta";
+        const current = installed.get(entry.id);
+        meta.textContent =
+          `v${entry.version} · ${t(lang, "updated")} ${entry.updated || "—"}` +
+          (entry.signed ? ` · ${t(lang, "signed")}` : ` · ${t(lang, "unsigned")}`) +
+          (current ? ` · ${t(lang, "installed")} v${current.manifest.version}` : "");
+        main.append(title, desc, meta);
+
+        const actions = document.createElement("div");
+        actions.className = "catalog-actions";
+        const hasUpdate = current && compareVersions(entry.version, current.manifest.version) > 0;
+        if (!current || hasUpdate) {
+          const installBtn = document.createElement("button");
+          installBtn.type = "button";
+          installBtn.className = "btn-install";
+          installBtn.textContent = hasUpdate ? t(lang, "update") : t(lang, "install");
+        installBtn.onclick = async () => {
+          try {
+            const pkgResponse = await fetch(`catalog/${entry.file}`);
+            const pkg = await pkgResponse.json();
+            if (await confirmAndInstallPackage(pkg)) renderCatalog();
+          } catch (err) {
+            alert("Не удалось установить плагин из каталога:\n" + err.message);
+          }
+        };
+          actions.appendChild(installBtn);
+        }
+        if (current) {
+          const deleteBtn = document.createElement("button");
+          deleteBtn.type = "button";
+          deleteBtn.className = "btn-delete";
+          deleteBtn.textContent = t(lang, "remove");
+          deleteBtn.onclick = () => {
+            if (!confirm(`Удалить плагин «${entry.name}»?`)) return;
+            savePlugins(getSavedPlugins().filter((plugin) => plugin.manifest.id !== entry.id));
+            renderPlugins();
+            renderCatalog();
+          };
+          actions.appendChild(deleteBtn);
+        }
+
+        row.append(icon, main, actions);
+        catalogEl.appendChild(row);
+      }
+    } catch {
+      catalogEl.textContent = t(lang, "catalogUnavailable");
+    }
+  }
+
+  btnAddPlugin.addEventListener("click", () => {
+    renderCatalog();
+    installSheet.classList.remove("hidden");
+  });
+  installClose.addEventListener("click", () => installSheet.classList.add("hidden"));
+  installSheet.addEventListener("click", (event) => {
+    if (event.target === installSheet) installSheet.classList.add("hidden");
+  });
+
+  btnInstallLocal.addEventListener("click", () => {
     const fileInput = document.createElement("input");
     fileInput.type = "file";
     fileInput.accept = ".json,.js";
@@ -202,30 +243,20 @@ window.addEventListener("DOMContentLoaded", () => {
           if (file.name.toLowerCase().endsWith(".js")) {
             plugin = normalizeLegacyPlugin(file.name, String(reader.result));
             const ok = confirm(
-              `«${plugin.manifest.name}» — старый плагин без паспорта.\n\n` +
+              `«${plugin.manifest.name}» — старый плагин без паспорта и без подписи.\n\n` +
               `Он просит доступ:\n${describePermissions(plugin.manifest.permissions)}\n\n` +
-              "Устанавливайте только код, которому доверяете. Продолжить?",
+              "Установка на ваш риск. Продолжить?",
             );
             if (!ok) return;
           } else {
             const pkg = JSON.parse(String(reader.result));
-            const candidate = normalizePluginPackage(pkg);
-            const trust = await verifyPluginSignature(pkg, MODHUB_PUBLIC_KEY);
-            candidate.signed = trust === "signed";
-            const trustLine = trust === "signed"
-              ? "✅ Подписан ModHub: протестировано, вирусов нет, баги исправим."
-              : trust === "invalid"
-                ? "⛔ Подпись не сходится: плагин изменён после подписи или подписан чужим ключом."
-                : "⚠️ Без подписи ModHub: установка на ваш риск.";
-            const ok = confirm(
-              `Установить «${candidate.manifest.name}» v${candidate.manifest.version}?\n` +
-              `${candidate.manifest.description}\n\n${trustLine}\n\nПросит доступ:\n` +
-              `${describePermissions(candidate.manifest.permissions)}`,
-            );
-            if (!ok) return;
-            plugin = candidate;
+            await confirmAndInstallPackage(pkg);
+            return;
           }
-          if (installPlugin(plugin)) alert(`Плагин «${plugin.manifest.name}» установлен.`);
+          if (installPlugin(plugin)) {
+            installSheet.classList.add("hidden");
+            alert(`Плагин «${plugin.manifest.name}» установлен.`);
+          }
         } catch (err) {
           alert("Не удалось установить плагин:\n" + err.message);
         }
@@ -235,65 +266,6 @@ window.addEventListener("DOMContentLoaded", () => {
     fileInput.click();
   });
 
-  // --- Профиль системы ---
-  btnProfileExport.addEventListener("click", () => {
-    const profile = createProfile(getSavedPlugins());
-    const blob = new Blob([JSON.stringify(profile, null, 2)], { type: "application/json" });
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(blob);
-    link.download = "mini-browser-profile.json";
-    link.click();
-    URL.revokeObjectURL(link.href);
-  });
-
-  btnProfileImport.addEventListener("click", () => {
-    const fileInput = document.createElement("input");
-    fileInput.type = "file";
-    fileInput.accept = ".json";
-    fileInput.onchange = () => {
-      const file = fileInput.files[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const profile = JSON.parse(String(reader.result));
-          const diff = profileDiff(profile, getSavedPlugins());
-          const lines = [];
-          if (diff.missing.length) {
-            lines.push("Не хватает плагинов:", ...diff.missing.map((p) => `• ${p.id} v${p.version}`));
-          }
-          if (diff.versionMismatch.length) {
-            lines.push("Версии отличаются:", ...diff.versionMismatch.map((p) => `• ${p.id}: нужно ${p.wanted}, стоит ${p.current}`));
-          }
-          alert(lines.length ? lines.join("\n") : "Эта машина уже соответствует профилю. 🌰");
-        } catch (err) {
-          alert("Не удалось прочитать профиль:\n" + err.message);
-        }
-      };
-      reader.readAsText(file);
-    };
-    fileInput.click();
-  });
-
-  // --- Переход по URL: новая вкладка, а не потеря оболочки ---
-  urlForm.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const query = urlInput.value.trim();
-    if (!query) return;
-    let targetUrl = query;
-    if (!query.startsWith("http://") && !query.startsWith("https://")) {
-      targetUrl = query.includes(".") && !query.includes(" ")
-        ? "https://" + query
-        : "https://www.google.com/search?q=" + encodeURIComponent(query);
-    }
-    urlInput.value = targetUrl;
-    try {
-      await openTab(targetUrl);
-    } catch (err) {
-      alert("Не удалось открыть страницу: " + err);
-    }
-  });
-
+  applyLanguage();
   renderPlugins();
-  renderTabs();
 });

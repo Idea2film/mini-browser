@@ -1,0 +1,20 @@
+{
+  "manifest": {
+    "id": "modhub.profile",
+    "name": "Профиль",
+    "version": "0.1.0",
+    "description": "Экспорт и импорт профиля ModHub: плагины, версии и разрешения одним JSON.",
+    "icon": "👤",
+    "permissions": [
+      "storage:own",
+      "files:read",
+      "files:write"
+    ],
+    "services": [
+      "profile"
+    ],
+    "dependsOn": []
+  },
+  "code": "(() => { alert('Профиль: плагин установлен и ждёт своё окно.'); })();",
+  "signature": "LAcB_Y89RZO-l5SEtnMO9AtVyprmUUZa8Abu0xj6tgDB8Nj_6w2E1zBlIrvaUmXOQpDirlDqG4Z2X31y6ydhCw"
+}

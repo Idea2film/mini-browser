@@ -72,6 +72,7 @@ export function normalizePluginPackage(pkg, grantedPermissions) {
       name: pkg.manifest.name.trim(),
       version: pkg.manifest.version,
       description: typeof pkg.manifest.description === "string" ? pkg.manifest.description : "",
+      icon: typeof pkg.manifest.icon === "string" && pkg.manifest.icon ? pkg.manifest.icon : "🧩",
       permissions: requested,
       services: Array.isArray(pkg.manifest.services) ? [...pkg.manifest.services] : [],
       dependsOn: Array.isArray(pkg.manifest.dependsOn) ? [...pkg.manifest.dependsOn] : [],

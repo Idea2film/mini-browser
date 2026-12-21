@@ -6,7 +6,7 @@ import {
   normalizePluginPackage,
   validatePluginPackage,
 } from "../src/core/manifest.js";
-import { createProfile, profileDiff, validateProfile } from "../src/core/profile.js";
+import { createProfile, profileDiff, validateProfile } from "../plugins/profile/profile.js";
 
 const pkg = {
   manifest: {

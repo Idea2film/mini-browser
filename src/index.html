@@ -3,39 +3,43 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Core Browser</title>
+  <title>ModHub</title>
   <link rel="stylesheet" href="styles.css" />
   <script type="module" src="/main.js" defer></script>
 </head>
 <body>
   <div id="app">
-    <!-- Собственный заголовок окна -->
     <div id="titlebar">
-      <button id="btn-home" type="button" title="Закрыть все вкладки и вернуться домой">🏠</button>
-      <div id="titlebar-drag-region" data-tauri-drag-region>
-        <span class="app-title">Core Browser · автономная ОС</span>
-      </div>
-      <div class="window-controls">
-        <button id="titlebar-minimize" title="Свернуть">─</button>
-        <button id="titlebar-maximize" title="Развернуть">🗖</button>
-        <button id="titlebar-close" title="Закрыть" class="btn-close">✕</button>
-      </div>
+      <div id="titlebar-drag-region" data-tauri-drag-region></div>
     </div>
 
-    <!-- Панель навигации, плагинов и профиля -->
-    <header class="toolbar">
-      <form id="url-form">
-        <input type="text" id="url-input" placeholder="Введите URL или запрос..." autocomplete="off" />
-        <button type="submit">Перейти</button>
-      </form>
-      <div id="plugins-container"></div>
-      <button id="btn-plugin" type="button" title="Установить плагин с паспортом (.plugin.json) или старый .js">+ Плагин</button>
-      <button id="btn-profile-export" type="button" title="Экспортировать профиль системы в JSON">Профиль ↓</button>
-      <button id="btn-profile-import" type="button" title="Импортировать профиль системы из JSON">Профиль ↑</button>
-    </header>
+    <!-- Белый холст: ядро умеет только находить и присоединять модули. -->
+    <main id="canvas">
+      <section id="canvas-plugins" aria-label="Установленные плагины"></section>
+      <div class="canvas-actions">
+        <button id="btn-add-plugin" type="button" title="Начать: установить плагин" aria-label="Начать: установить плагин">+</button>
+        <button id="btn-close-app" type="button" title="Уйти: закрыть ModHub" aria-label="Уйти: закрыть ModHub">×</button>
+      </div>
+      <select id="language-select" aria-label="Language">
+        <option value="ru">Русский</option>
+        <option value="en">English</option>
+        <option value="he">עברית</option>
+      </select>
+    </main>
 
-    <!-- Вкладки: каждая страница живёт в отдельном вебвью, оболочка не теряется -->
-    <nav id="tabs-bar" aria-label="Вкладки"></nav>
+    <!-- Лист установки: каталог ModHub или локальный файл. -->
+    <div id="install-sheet" class="hidden" role="dialog" aria-modal="true" aria-label="Установка плагина">
+      <div class="sheet-card">
+        <button id="install-close" type="button" aria-label="Закрыть">✕</button>
+        <h1 data-i18n="installTitle">Установить плагин</h1>
+        <p class="sheet-note" data-i18n="installNote">Из каталога ModHub — под нашу гарантию: протестировано, вирусов нет, баги исправим. Локально — на твой риск.</p>
+        <h2 data-i18n="catalog">Каталог ModHub</h2>
+        <div id="catalog" class="catalog"></div>
+        <h2 data-i18n="local">Локально</h2>
+        <button id="btn-install-local" type="button" data-i18n="chooseFile">Выбрать файл плагина…</button>
+        <p class="sheet-note" data-i18n="localNote">Подписанный плагин ядро отметит ✅. Без подписи установка возможна только на риск пользователя.</p>
+      </div>
+    </div>
   </div>
 </body>
 </html>

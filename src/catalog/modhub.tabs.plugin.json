@@ -1,0 +1,18 @@
+{
+  "manifest": {
+    "id": "modhub.tabs",
+    "name": "Вкладки",
+    "version": "0.1.0",
+    "description": "Окна плагинов вкладками: переключение не завершает работу других плагинов.",
+    "icon": "🗂️",
+    "permissions": [
+      "storage:own"
+    ],
+    "services": [
+      "tabs"
+    ],
+    "dependsOn": []
+  },
+  "code": "(() => { alert('Вкладки: плагин установлен и ждёт своё окно.'); })();",
+  "signature": "00OxxLhh9crDkugwmWvN7ZWO6FtGoKWhgg1VOJaZMKyyOoJDBf9JJrPdwNLAVmjpVCDeUfLy7bd54Bg12VxTAA"
+}

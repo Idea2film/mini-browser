@@ -1,0 +1,18 @@
+{
+  "manifest": {
+    "id": "modhub.appearance",
+    "name": "Внешний вид",
+    "version": "0.1.0",
+    "description": "Темы и оформление белого холста под вкус пользователя.",
+    "icon": "🎨",
+    "permissions": [
+      "storage:own"
+    ],
+    "services": [
+      "appearance"
+    ],
+    "dependsOn": []
+  },
+  "code": "(() => { alert('Внешний вид: плагин установлен и ждёт своё окно.'); })();",
+  "signature": "rtjniDO8dL8hlrcRkZvW5HAYffrcWiCyox0Ivx2OFby6wjdmlORIADNoVelVtudNYc8zZmRWAU9dN3dWzRovBA"
+}
