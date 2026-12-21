@@ -1,1 +1,15 @@
-{"code":"(() => { const banner = document.createElement('div'); banner.textContent = '🌰 Каштанчик был здесь'; banner.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#1e1e1e;color:#fff;padding:10px 14px;border-radius:8px;font:14px system-ui;box-shadow:0 4px 18px rgba(0,0,0,.35)'; document.body.appendChild(banner); setTimeout(() => banner.remove(), 4000); })();","manifest":{"dependsOn":[],"description":"Первый плагин с паспортом: показывает приветствие на открытой странице","id":"example.hello","name":"Привет, страница","permissions":["page:inject"],"services":[],"version":"1.0.0"}}
+{
+  "code": "(() => { const banner = document.createElement('div'); banner.textContent = '🌰 Каштанчик был здесь'; banner.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;background:#1e1e1e;color:#fff;padding:10px 14px;border-radius:8px;font:14px system-ui;box-shadow:0 4px 18px rgba(0,0,0,.35)'; document.body.appendChild(banner); setTimeout(() => banner.remove(), 4000); })();",
+  "manifest": {
+    "dependsOn": [],
+    "description": "Первый плагин с паспортом: показывает приветствие на открытой странице",
+    "id": "example.hello",
+    "name": "Привет, страница",
+    "permissions": [
+      "page:inject"
+    ],
+    "services": [],
+    "version": "1.0.0"
+  },
+  "signature": "97JZerS8_7ZSrkac8vs33gHblEexJlAdFIEWumhU5eEFUhZpS2dlwsExA9K_EjlndITaGOhKvChaI8IHLnkFCw"
+}

@@ -6,6 +6,8 @@ import {
   normalizePluginPackage,
 } from "./core/manifest.js";
 import { createProfile, profileDiff } from "./core/profile.js";
+import { verifyPluginSignature } from "./core/signature.js";
+import { MODHUB_PUBLIC_KEY } from "./core/trust.js";
 
 const { invoke } = window.__TAURI__.core;
 const { getCurrentWindow } = window.__TAURI__.window;
@@ -194,7 +196,7 @@ window.addEventListener("DOMContentLoaded", () => {
       const file = fileInput.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         try {
           let plugin;
           if (file.name.toLowerCase().endsWith(".js")) {
@@ -208,9 +210,16 @@ window.addEventListener("DOMContentLoaded", () => {
           } else {
             const pkg = JSON.parse(String(reader.result));
             const candidate = normalizePluginPackage(pkg);
+            const trust = await verifyPluginSignature(pkg, MODHUB_PUBLIC_KEY);
+            candidate.signed = trust === "signed";
+            const trustLine = trust === "signed"
+              ? "✅ Подписан ModHub: протестировано, вирусов нет, баги исправим."
+              : trust === "invalid"
+                ? "⛔ Подпись не сходится: плагин изменён после подписи или подписан чужим ключом."
+                : "⚠️ Без подписи ModHub: установка на ваш риск.";
             const ok = confirm(
               `Установить «${candidate.manifest.name}» v${candidate.manifest.version}?\n` +
-              `${candidate.manifest.description}\n\nПросит доступ:\n` +
+              `${candidate.manifest.description}\n\n${trustLine}\n\nПросит доступ:\n` +
               `${describePermissions(candidate.manifest.permissions)}`,
             );
             if (!ok) return;
@@ -245,7 +254,7 @@ window.addEventListener("DOMContentLoaded", () => {
       const file = fileInput.files[0];
       if (!file) return;
       const reader = new FileReader();
-      reader.onload = () => {
+      reader.onload = async () => {
         try {
           const profile = JSON.parse(String(reader.result));
           const diff = profileDiff(profile, getSavedPlugins());
