@@ -2,8 +2,8 @@
   "manifest": {
     "id": "modhub.tabs",
     "name": "Вкладки",
-    "version": "0.1.0",
-    "description": "Окна плагинов вкладками: переключение не завершает работу других плагинов.",
+    "version": "0.2.1",
+    "description": "Вкладки окон плагинов и домик на главную: перемещение между белым холстом и страницами плагинов без завершения их работы.",
     "icon": "🗂️",
     "permissions": [
       "storage:own"
@@ -13,6 +13,5 @@
     ],
     "dependsOn": []
   },
-  "code": "(() => { alert('Вкладки: плагин установлен и ждёт своё окно.'); })();",
-  "signature": "00OxxLhh9crDkugwmWvN7ZWO6FtGoKWhgg1VOJaZMKyyOoJDBf9JJrPdwNLAVmjpVCDeUfLy7bd54Bg12VxTAA"
+  "code": "const body = ModHub.body;\nfunction render() {\n  body.innerHTML = \"\";\n  const title = document.createElement(\"p\");\n  title.textContent = \"🏠 Домик слева сверху — на главную, на белый холст. Вкладки сверху — между окнами плагинов. Переключение и уход домой не завершают работу: состояние, поиск и страницы сохраняются, вернуться можно иконкой плагина на холсте.\";\n  title.style.cssText = \"max-width:760px;margin:0 auto 18px;color:var(--mh-muted);text-align:center\";\n  body.appendChild(title);\n  const list = document.createElement(\"div\");\n  list.style.cssText = \"max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:10px\";\n  for (const win of ModHub.windows()) {\n    const row = document.createElement(\"div\");\n    row.style.cssText = \"display:flex;align-items:center;gap:14px;border:1px solid var(--mh-border);border-radius:14px;padding:14px;background:var(--mh-card)\";\n    const icon = document.createElement(\"span\");\n    icon.textContent = win.icon;\n    icon.style.fontSize = \"30px\";\n    const name = document.createElement(\"strong\");\n    name.textContent = win.name + (win.active ? \" · активно\" : \"\");\n    name.style.flex = \"1\";\n    const show = document.createElement(\"button\");\n    show.type = \"button\";\n    show.textContent = \"Показать\";\n    show.style.cssText = \"padding:8px 16px;border-radius:999px;border:1px solid var(--mh-accent);background:var(--mh-accent);color:#fff;cursor:pointer\";\n    show.onclick = () => ModHub.showWindow(win.id);\n    const close = document.createElement(\"button\");\n    close.type = \"button\";\n    close.textContent = \"Закрыть\";\n    close.style.cssText = \"padding:8px 16px;border-radius:999px;border:1px solid #c62828;background:transparent;color:#c62828;cursor:pointer\";\n    close.onclick = async () => { await ModHub.closeWindow(win.id); render(); };\n    row.append(icon, name, show, close);\n    list.appendChild(row);\n  }\n  const refresh = document.createElement(\"button\");\n  refresh.type = \"button\";\n  refresh.textContent = \"Обновить список\";\n  refresh.style.cssText = \"display:block;margin:18px auto 0;padding:10px 20px;border-radius:999px;border:1px solid var(--mh-border);background:var(--mh-card);color:var(--mh-text);cursor:pointer\";\n  refresh.onclick = render;\n  body.append(list, refresh);\n}\nrender();"
 }

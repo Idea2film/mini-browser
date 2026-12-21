@@ -1,22 +1,23 @@
+:root { --mh-bg:#ffffff; --mh-card:#ffffff; --mh-text:#222222; --mh-muted:#666666; --mh-border:#e3e3e3; --mh-accent:#1565c0; --mh-icon-size:104px; --mh-font-size:13px; --mh-align:center; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
-body, html { width: 100%; height: 100%; overflow: hidden; font-family: system-ui, -apple-system, sans-serif; background: #fff; color: #222; user-select: none; }
+body, html { width: 100%; height: 100%; overflow: hidden; font-family: system-ui, -apple-system, sans-serif; background: var(--mh-bg); color: var(--mh-text); user-select: none; }
 #app { display: flex; flex-direction: column; height: 100vh; }
-#titlebar { height: 32px; background: #fff; display: flex; align-items: stretch; }
+#titlebar { height: 32px; background: var(--mh-bg); display: flex; align-items: stretch; }
 #titlebar-drag-region { flex: 1; }
 
 
 /* Белый холст: только плагины-иконки и плюс по центру. */
-#canvas { flex: 1; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px; overflow-y: auto; }
-#canvas-plugins { display: grid; grid-template-columns: repeat(auto-fill, 104px); gap: 14px; justify-content: center; width: min(100%, 1180px); }
+#canvas { flex: 1; background: var(--mh-bg); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 28px; padding: 24px; overflow-y: auto; }
+#canvas-plugins { display: grid; grid-template-columns: repeat(auto-fill, var(--mh-icon-size)); gap: 14px; justify-content: var(--mh-align); width: min(100%, 1180px); }
 #canvas-plugins:empty { display: none; }
-.canvas-plugin { width: 104px; height: 104px; border: 1px solid #e3e3e3; border-radius: 14px; background: #fff; color: #222; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px 8px; font-size: 13px; cursor: pointer; }
+.canvas-plugin { width: var(--mh-icon-size); height: var(--mh-icon-size); border: 1px solid #e3e3e3; border-radius: 14px; background: var(--mh-bg); color: var(--mh-text); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 12px 8px; font-size: var(--mh-font-size); cursor: pointer; }
 .canvas-plugin:hover { border-color: #bbb; background: #fafafa; }
 .canvas-plugin .icon { font-size: 28px; }
 .canvas-plugin .signed { color: #1a7f37; font-size: 11px; }
 /* Две равнозначные таблетки по центру: синий + начать, красный × уйти. */
 .canvas-actions { display: flex; gap: 28px; align-items: center; justify-content: center; }
 .canvas-actions button { width: 132px; height: 72px; border-radius: 999px; font-size: 42px; line-height: 1; color: #fff; border: none; cursor: pointer; }
-#btn-add-plugin { background: #1565c0; box-shadow: 0 8px 22px rgba(21,101,192,.35); }
+#btn-add-plugin { background: var(--mh-accent); box-shadow: 0 8px 22px rgba(21,101,192,.35); }
 #btn-add-plugin:hover { background: #1e88e5; }
 #btn-close-app { background: #c62828; box-shadow: 0 8px 22px rgba(198,40,40,.32); }
 #btn-close-app:hover { background: #e53935; }
@@ -24,13 +25,13 @@ body, html { width: 100%; height: 100%; overflow: hidden; font-family: system-ui
 /* Лист установки */
 #install-sheet { position: fixed; inset: 0; background: rgba(0,0,0,.28); display: flex; align-items: center; justify-content: center; padding: 20px; }
 #install-sheet.hidden { display: none; }
-.sheet-card { position: relative; width: min(560px, 100%); max-height: 90vh; overflow-y: auto; background: #fff; border-radius: 18px; padding: 28px; box-shadow: 0 18px 50px rgba(0,0,0,.22); }
+.sheet-card { position: relative; width: min(560px, 100%); max-height: 90vh; overflow-y: auto; background: var(--mh-card); color: var(--mh-text); border-radius: 18px; padding: 28px; box-shadow: 0 18px 50px rgba(0,0,0,.22); }
 .sheet-card h1 { font-size: 22px; margin-bottom: 8px; }
 .sheet-card h2 { font-size: 14px; color: #555; margin: 22px 0 10px; }
 .sheet-note { color: #666; font-size: 13px; line-height: 1.45; margin-top: 10px; }
 #install-close { position: absolute; top: 12px; right: 12px; border: none; background: transparent; font-size: 16px; cursor: pointer; color: #666; }
 .catalog { display: flex; flex-direction: column; gap: 10px; }
-.catalog-row { display: flex; gap: 14px; align-items: center; border: 1px solid #e3e3e3; border-radius: 14px; padding: 14px; background: #fff; }
+.catalog-row { display: flex; gap: 14px; align-items: center; border: 1px solid var(--mh-border); border-radius: 14px; padding: 14px; background: var(--mh-card); }
 .catalog-row:hover { border-color: #bbb; }
 .catalog-icon { font-size: 34px; width: 52px; height: 52px; flex: 0 0 52px; display: flex; align-items: center; justify-content: center; background: #fafafa; border-radius: 12px; }
 .catalog-main { flex: 1; min-width: 0; }
@@ -39,7 +40,7 @@ body, html { width: 100%; height: 100%; overflow: hidden; font-family: system-ui
 .catalog-meta { color: #888; font-size: 12px; margin-top: 5px; }
 .catalog-actions { display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; }
 .catalog-actions button { padding: 8px 14px; border-radius: 999px; font-size: 13px; cursor: pointer; }
-.btn-install { border: 1px solid #1565c0; background: #1565c0; color: #fff; }
+.btn-install { border: 1px solid var(--mh-accent); background: var(--mh-accent); color: #fff; }
 .btn-install:hover { background: #1e88e5; }
 .btn-delete { border: 1px solid #c62828; background: #fff; color: #c62828; }
 .btn-delete:hover { background: #c62828; color: #fff; }
@@ -50,9 +51,9 @@ body, html { width: 100%; height: 100%; overflow: hidden; font-family: system-ui
 .catalog button:hover { border-color: #1565c0; background: #f2f7fd; }
 .catalog .installed { color: #1a7f37; }
 
-#language-select { border: 1px solid #ddd; border-radius: 999px; background: #fff; color: #555; padding: 6px 12px; font-size: 13px; cursor: pointer; }
+#language-select { border: 1px solid var(--mh-border); border-radius: 999px; background: var(--mh-card); color: var(--mh-muted); padding: 6px 12px; font-size: 13px; cursor: pointer; }
 
-#plugin-window { position: fixed; inset: 32px 0 0 0; background: #fff; display: flex; flex-direction: column; z-index: 5; }
+#plugin-window { position: fixed; inset: 32px 0 0 0; background: var(--mh-bg); color: var(--mh-text); display: flex; flex-direction: column; z-index: 5; }
 #plugin-window.hidden { display: none; }
 #plugin-window-head { height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 14px; border-bottom: 1px solid #e3e3e3; }
 #plugin-window-icon { font-size: 24px; }
@@ -64,4 +65,13 @@ body, html { width: 100%; height: 100%; overflow: hidden; font-family: system-ui
 .canvas-plugin-remove { position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid #e0b4b4; background: #fff; color: #c62828; font-size: 17px; line-height: 1; cursor: pointer; }
 .canvas-plugin-remove:hover { background: #c62828; color: #fff; }
 
-.canvas-plugin-name { max-width: 88px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.canvas-plugin-name { max-width: calc(var(--mh-icon-size) - 16px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+#plugin-tabs { flex: 1; display: flex; gap: 6px; overflow-x: auto; align-items: center; }
+.plugin-tab { display: flex; align-items: center; gap: 7px; border: 1px solid var(--mh-border); background: var(--mh-card); color: var(--mh-text); border-radius: 999px; padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+.plugin-tab.active { background: var(--mh-accent); border-color: var(--mh-accent); color: #fff; }
+.plugin-tab-close { border: none; background: transparent; color: inherit; cursor: pointer; font-size: 15px; }
+.plugin-pane.hidden { display: none; }
+
+#plugin-home { border: 1px solid var(--mh-border); background: var(--mh-card); border-radius: 999px; width: 42px; height: 38px; font-size: 19px; cursor: pointer; flex: 0 0 auto; }
+#plugin-home:hover { border-color: var(--mh-accent); }

@@ -28,9 +28,27 @@ window.addEventListener("DOMContentLoaded", () => {
   const languageSelect = document.querySelector("#language-select");
   const pluginWindow = document.querySelector("#plugin-window");
   const pluginWindowBody = document.querySelector("#plugin-window-body");
-  let pluginPageLabel = null;
   let lang = detectLanguage();
   languageSelect.value = lang;
+  function applyTheme(theme) {
+    if (!theme) return;
+    const root = document.documentElement.style;
+    if (theme.bg) root.setProperty("--mh-bg", theme.bg);
+    if (theme.card) root.setProperty("--mh-card", theme.card);
+    if (theme.text) root.setProperty("--mh-text", theme.text);
+    if (theme.muted) root.setProperty("--mh-muted", theme.muted);
+    if (theme.border) root.setProperty("--mh-border", theme.border);
+    if (theme.accent) root.setProperty("--mh-accent", theme.accent);
+  }
+  try { applyTheme(JSON.parse(localStorage.getItem("modhub_theme") || "null")); } catch { /* тема по умолчанию */ }
+  function applyLayout(layout) {
+    if (!layout) return;
+    const root = document.documentElement.style;
+    if (layout.iconSize) root.setProperty("--mh-icon-size", `${layout.iconSize}px`);
+    if (layout.fontSize) root.setProperty("--mh-font-size", `${layout.fontSize}px`);
+    if (layout.align) root.setProperty("--mh-align", layout.align);
+  }
+  try { applyLayout(JSON.parse(localStorage.getItem("modhub_layout") || "null")); } catch { /* раскладка по умолчанию */ }
   function applyLanguage() {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "he" ? "rtl" : "ltr";
@@ -67,28 +85,100 @@ window.addEventListener("DOMContentLoaded", () => {
     return [];
   }
 
+  // Удаление плагина возвращает его настройки к заводским:
+  // ядро не должно оставаться заложником удалённого плагина.
+  function resetPluginSettings(pluginId) {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(`plugin:${pluginId}:`)) localStorage.removeItem(key);
+    }
+    if (pluginId === "modhub.appearance") {
+      localStorage.removeItem("modhub_theme");
+      localStorage.removeItem("modhub_layout");
+      const root = document.documentElement.style;
+      for (const name of ["--mh-bg","--mh-card","--mh-text","--mh-muted","--mh-border","--mh-accent","--mh-icon-size","--mh-font-size","--mh-align"]) {
+        root.removeProperty(name);
+      }
+    }
+    if (pluginWindows.has(pluginId)) closePluginTab(pluginId);
+  }
+
   function savePlugins(plugins) {
     localStorage.setItem(PLUGINS_KEY, JSON.stringify(plugins));
   }
 
-  async function closePluginWindow() {
-    if (pluginPageLabel) {
-      await invoke("close_tab_webview", { label: pluginPageLabel }).catch(() => {});
-      pluginPageLabel = null;
+  // Окна плагинов вкладками: каждое окно живёт своим состоянием,
+  // переключение только показывает и прячет, работу не завершает.
+  const pluginWindows = new Map();
+  let activePluginId = null;
+
+  async function showPluginWindow(id) {
+    activePluginId = id;
+    for (const [windowId, win] of pluginWindows) {
+      win.pane.classList.toggle("hidden", windowId !== id);
     }
-    pluginWindow.classList.add("hidden");
-    pluginWindowBody.innerHTML = "";
+    const active = pluginWindows.get(id);
+    await invoke("switch_tab_webview", { activeLabel: active?.pageLabel || "__none__" }).catch(() => {});
+    renderPluginTabs();
   }
-  document.querySelector("#plugin-window-close").addEventListener("click", closePluginWindow);
+
+  function renderPluginTabs() {
+    const tabsEl = document.querySelector("#plugin-tabs");
+    tabsEl.innerHTML = "";
+    for (const [id, win] of pluginWindows) {
+      const tab = document.createElement("button");
+      tab.type = "button";
+      tab.className = "plugin-tab" + (id === activePluginId ? " active" : "");
+      const label = document.createElement("span");
+      label.textContent = `${win.plugin.manifest.icon || "🧩"} ${pluginName(lang, win.plugin.manifest)}`;
+      const close = document.createElement("span");
+      close.className = "plugin-tab-close";
+      close.textContent = "×";
+      close.title = "Закрыть вкладку";
+      close.onclick = (event) => { event.stopPropagation(); closePluginTab(id); };
+      tab.append(label, close);
+      tab.onclick = () => showPluginWindow(id);
+      tabsEl.appendChild(tab);
+    }
+  }
+
+  async function closePluginTab(id) {
+    const win = pluginWindows.get(id);
+    if (!win) return;
+    if (win.pageLabel) await invoke("close_tab_webview", { label: win.pageLabel }).catch(() => {});
+    win.pane.remove();
+    pluginWindows.delete(id);
+    if (!pluginWindows.size) {
+      activePluginId = null;
+      pluginWindow.classList.add("hidden");
+      return;
+    }
+    if (activePluginId === id) await showPluginWindow([...pluginWindows.keys()].at(-1));
+    else renderPluginTabs();
+  }
+
+  document.querySelector("#plugin-home").addEventListener("click", async () => {
+    // Домик: на белый холст, вкладки и страницы плагинов продолжают жить.
+    await invoke("switch_tab_webview", { activeLabel: "__none__" }).catch(() => {});
+    pluginWindow.classList.add("hidden");
+  });
+  document.querySelector("#plugin-window-close").addEventListener("click", () => {
+    if (activePluginId) closePluginTab(activePluginId);
+  });
 
   function openPlugin(plugin) {
-    document.querySelector("#plugin-window-icon").textContent = plugin.manifest.icon || "🧩";
-    document.querySelector("#plugin-window-title").textContent = pluginName(lang, plugin.manifest);
-    pluginWindowBody.innerHTML = "";
     pluginWindow.classList.remove("hidden");
+    if (pluginWindows.has(plugin.manifest.id)) {
+      showPluginWindow(plugin.manifest.id);
+      return;
+    }
+    const pane = document.createElement("div");
+    pane.className = "plugin-pane";
+    pluginWindowBody.appendChild(pane);
+    const win = { plugin, pane, pageLabel: null };
+    pluginWindows.set(plugin.manifest.id, win);
     const api = {
       lang,
-      body: pluginWindowBody,
+      body: pane,
       storage: {
         get: (key, fallback) => {
           try { return JSON.parse(localStorage.getItem(`plugin:${plugin.manifest.id}:${key}`) ?? "null") ?? fallback; }
@@ -97,19 +187,43 @@ window.addEventListener("DOMContentLoaded", () => {
         set: (key, value) => localStorage.setItem(`plugin:${plugin.manifest.id}:${key}`, JSON.stringify(value)),
       },
       openPage: async (url) => {
-        if (pluginPageLabel) await invoke("close_tab_webview", { label: pluginPageLabel }).catch(() => {});
-        pluginPageLabel = await invoke("create_tab_webview", { url, topOffsetPx: 32 + 52 + 74 });
+        if (win.pageLabel) await invoke("close_tab_webview", { label: win.pageLabel }).catch(() => {});
+        win.pageLabel = await invoke("create_tab_webview", { url, topOffsetPx: 32 + 52 + 74 });
       },
+      setTheme: (theme) => {
+        localStorage.setItem("modhub_theme", JSON.stringify(theme));
+        applyTheme(theme);
+      },
+      setLayout: (layout) => {
+        const next = { ...(api.getLayout() || {}), ...layout };
+        localStorage.setItem("modhub_layout", JSON.stringify(next));
+        applyLayout(next);
+      },
+      getLayout: () => {
+        try { return JSON.parse(localStorage.getItem("modhub_layout") || "null"); } catch { return null; }
+      },
+      getTheme: () => {
+        try { return JSON.parse(localStorage.getItem("modhub_theme") || "null"); } catch { return null; }
+      },
+      windows: () => [...pluginWindows.values()].map((item) => ({
+        id: item.plugin.manifest.id,
+        name: pluginName(lang, item.plugin.manifest),
+        icon: item.plugin.manifest.icon || "🧩",
+        active: item.plugin.manifest.id === activePluginId,
+      })),
+      showWindow: (id) => showPluginWindow(id),
+      closeWindow: (id) => closePluginTab(id),
       closePage: async () => {
-        if (pluginPageLabel) await invoke("close_tab_webview", { label: pluginPageLabel }).catch(() => {});
-        pluginPageLabel = null;
+        if (win.pageLabel) await invoke("close_tab_webview", { label: win.pageLabel }).catch(() => {});
+        win.pageLabel = null;
       },
     };
     try {
       new Function("ModHub", plugin.code)(api);
     } catch (err) {
-      pluginWindowBody.textContent = `Ошибка плагина «${plugin.manifest.name}»: ${err.message}`;
+      pane.textContent = `Ошибка плагина «${plugin.manifest.name}»: ${err.message}`;
     }
+    showPluginWindow(plugin.manifest.id);
   }
 
   function renderPlugins() {
@@ -147,6 +261,7 @@ window.addEventListener("DOMContentLoaded", () => {
         event.stopPropagation();
         if (!confirm(`Удалить плагин «${plugin.manifest.name}»?`)) return;
         savePlugins(getSavedPlugins().filter((item) => item.manifest.id !== plugin.manifest.id));
+        resetPluginSettings(plugin.manifest.id);
         renderPlugins();
       };
       wrap.append(card, removeBtn);
@@ -263,6 +378,7 @@ window.addEventListener("DOMContentLoaded", () => {
           deleteBtn.onclick = () => {
             if (!confirm(`Удалить плагин «${entry.name}»?`)) return;
             savePlugins(getSavedPlugins().filter((plugin) => plugin.manifest.id !== entry.id));
+            resetPluginSettings(entry.id);
             renderPlugins();
             renderCatalog();
           };
