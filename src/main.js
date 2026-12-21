@@ -13,6 +13,7 @@ import { MODHUB_PUBLIC_KEY } from "./core/trust.js";
 import { detectLanguage, pluginDescription, pluginName, setLanguage, t } from "./core/i18n.js";
 
 const { getCurrentWindow } = window.__TAURI__.window;
+const { invoke } = window.__TAURI__.core;
 const appWindow = getCurrentWindow();
 const PLUGINS_KEY = "installed_plugins_v2";
 const LEGACY_PLUGINS_KEY = "installed_plugins";
@@ -25,6 +26,9 @@ window.addEventListener("DOMContentLoaded", () => {
   const btnInstallLocal = document.querySelector("#btn-install-local");
   const catalogEl = document.querySelector("#catalog");
   const languageSelect = document.querySelector("#language-select");
+  const pluginWindow = document.querySelector("#plugin-window");
+  const pluginWindowBody = document.querySelector("#plugin-window-body");
+  let pluginPageLabel = null;
   let lang = detectLanguage();
   languageSelect.value = lang;
   function applyLanguage() {
@@ -67,9 +71,52 @@ window.addEventListener("DOMContentLoaded", () => {
     localStorage.setItem(PLUGINS_KEY, JSON.stringify(plugins));
   }
 
+  async function closePluginWindow() {
+    if (pluginPageLabel) {
+      await invoke("close_tab_webview", { label: pluginPageLabel }).catch(() => {});
+      pluginPageLabel = null;
+    }
+    pluginWindow.classList.add("hidden");
+    pluginWindowBody.innerHTML = "";
+  }
+  document.querySelector("#plugin-window-close").addEventListener("click", closePluginWindow);
+
+  function openPlugin(plugin) {
+    document.querySelector("#plugin-window-icon").textContent = plugin.manifest.icon || "🧩";
+    document.querySelector("#plugin-window-title").textContent = pluginName(lang, plugin.manifest);
+    pluginWindowBody.innerHTML = "";
+    pluginWindow.classList.remove("hidden");
+    const api = {
+      lang,
+      body: pluginWindowBody,
+      storage: {
+        get: (key, fallback) => {
+          try { return JSON.parse(localStorage.getItem(`plugin:${plugin.manifest.id}:${key}`) ?? "null") ?? fallback; }
+          catch { return fallback; }
+        },
+        set: (key, value) => localStorage.setItem(`plugin:${plugin.manifest.id}:${key}`, JSON.stringify(value)),
+      },
+      openPage: async (url) => {
+        if (pluginPageLabel) await invoke("close_tab_webview", { label: pluginPageLabel }).catch(() => {});
+        pluginPageLabel = await invoke("create_tab_webview", { url, topOffsetPx: 32 + 52 + 74 });
+      },
+      closePage: async () => {
+        if (pluginPageLabel) await invoke("close_tab_webview", { label: pluginPageLabel }).catch(() => {});
+        pluginPageLabel = null;
+      },
+    };
+    try {
+      new Function("ModHub", plugin.code)(api);
+    } catch (err) {
+      pluginWindowBody.textContent = `Ошибка плагина «${plugin.manifest.name}»: ${err.message}`;
+    }
+  }
+
   function renderPlugins() {
     canvasPlugins.innerHTML = "";
     for (const plugin of getSavedPlugins()) {
+      const wrap = document.createElement("div");
+      wrap.className = "canvas-plugin-wrap";
       const card = document.createElement("button");
       card.className = "canvas-plugin";
       card.type = "button";
@@ -78,22 +125,32 @@ window.addEventListener("DOMContentLoaded", () => {
       icon.className = "icon";
       icon.textContent = plugin.manifest.icon || "🧩";
       const name = document.createElement("span");
+      name.className = "canvas-plugin-name";
       name.textContent = pluginName(lang, plugin.manifest);
+      name.title = name.textContent;
       card.append(icon, name);
       if (plugin.signed) {
         const signed = document.createElement("span");
         signed.className = "signed";
-        signed.textContent = "✅ подписан ModHub";
+        signed.textContent = "✅";
+        signed.title = t(lang, "signed");
         card.appendChild(signed);
       }
-      card.onclick = () => {
-        alert(
-          `«${plugin.manifest.name}» установлен.\n\n` +
-          "Своё окно плагина появится вместе с плагинами вкладок и поисковика: " +
-          "ядро только присоединяет модули и не дублирует их работу.",
-        );
+      card.onclick = () => openPlugin(plugin);
+      const removeBtn = document.createElement("button");
+      removeBtn.type = "button";
+      removeBtn.className = "canvas-plugin-remove";
+      removeBtn.textContent = "×";
+      removeBtn.title = `${t(lang, "remove")}: ${pluginName(lang, plugin.manifest)}`;
+      removeBtn.setAttribute("aria-label", removeBtn.title);
+      removeBtn.onclick = (event) => {
+        event.stopPropagation();
+        if (!confirm(`Удалить плагин «${plugin.manifest.name}»?`)) return;
+        savePlugins(getSavedPlugins().filter((item) => item.manifest.id !== plugin.manifest.id));
+        renderPlugins();
       };
-      canvasPlugins.appendChild(card);
+      wrap.append(card, removeBtn);
+      canvasPlugins.appendChild(wrap);
     }
   }
 

@@ -25,12 +25,12 @@
     {
       "id": "modhub.search",
       "name": "Поисковик",
-      "version": "0.1.0",
-      "description": "Открывает страницы и ищет в интернете в своём окне плагина.",
+      "version": "0.2.0",
+      "description": "Личный поисковик: адрес или запрос, выбор поисковой системы, история только у пользователя, страница в своём окне плагина.",
       "icon": "🔎",
       "file": "modhub.search.plugin.json",
       "updated": "2026-12-21",
-      "signed": true
+      "signed": false
     },
     {
       "id": "modhub.tabs",

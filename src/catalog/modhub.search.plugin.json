@@ -2,17 +2,17 @@
   "manifest": {
     "id": "modhub.search",
     "name": "Поисковик",
-    "version": "0.1.0",
-    "description": "Открывает страницы и ищет в интернете в своём окне плагина.",
+    "version": "0.2.0",
+    "description": "Личный поисковик: адрес или запрос, выбор поисковой системы, история только у пользователя, страница в своём окне плагина.",
     "icon": "🔎",
     "permissions": [
-      "network:fetch"
+      "network:fetch",
+      "storage:own"
     ],
     "services": [
       "search"
     ],
     "dependsOn": []
   },
-  "code": "(() => { alert('Поисковик: плагин установлен и ждёт своё окно.'); })();",
-  "signature": "wV6C0awjvo__kKGUC85xaUIh1IadofvbHsTnC9a8aRDuTg_Rx5ZLzZdmK4w8GY7pCgqSuHPApjO5hmfdP6VdDg"
+  "code": "const body = ModHub.body;\nbody.innerHTML = \"\";\nconst form = document.createElement(\"form\");\nform.style.cssText = \"display:flex;gap:8px;max-width:820px;margin:0 auto\";\nconst engine = document.createElement(\"select\");\nengine.style.cssText = \"padding:12px;border:1px solid #ccc;border-radius:999px;background:#fff\";\nfor (const [name, url] of [[\"DuckDuckGo\",\"https://duckduckgo.com/?q=\"],[\"Google\",\"https://www.google.com/search?q=\"],[\"Bing\",\"https://www.bing.com/search?q=\"],[\"Яндекс\",\"https://yandex.ru/search/?text=\"]]) {\n  const option = document.createElement(\"option\");\n  option.value = url; option.textContent = name; engine.appendChild(option);\n}\nengine.value = ModHub.storage.get(\"engine\", \"https://duckduckgo.com/?q=\");\nconst input = document.createElement(\"input\");\ninput.placeholder = \"Адрес или запрос…\";\ninput.style.cssText = \"flex:1;padding:12px 16px;border:1px solid #ccc;border-radius:999px;font-size:16px;outline:none\";\nconst go = document.createElement(\"button\");\ngo.type = \"submit\"; go.textContent = \"Найти\";\ngo.style.cssText = \"padding:12px 22px;border:none;border-radius:999px;background:#1565c0;color:#fff;font-size:15px;cursor:pointer\";\nform.append(engine, input, go);\nconst hint = document.createElement(\"p\");\nhint.textContent = \"Личный поисковик ModHub: адрес откроется как страница, запрос уйдёт в выбранный поиск. История хранится только у тебя.\";\nhint.style.cssText = \"max-width:820px;margin:14px auto;color:#777;font-size:13px;text-align:center\";\nconst historyEl = document.createElement(\"div\");\nhistoryEl.style.cssText = \"max-width:820px;margin:0 auto;display:flex;flex-wrap:wrap;gap:8px;justify-content:center\";\nfunction renderHistory() {\n  historyEl.innerHTML = \"\";\n  for (const item of ModHub.storage.get(\"history\", [])) {\n    const chip = document.createElement(\"button\");\n    chip.type = \"button\"; chip.textContent = item;\n    chip.style.cssText = \"border:1px solid #ddd;background:#fafafa;border-radius:999px;padding:7px 12px;cursor:pointer\";\n    chip.onclick = () => { input.value = item; form.requestSubmit(); };\n    historyEl.appendChild(chip);\n  }\n}\nform.onsubmit = async (event) => {\n  event.preventDefault();\n  const query = input.value.trim();\n  if (!query) return;\n  ModHub.storage.set(\"engine\", engine.value);\n  const history = [query, ...ModHub.storage.get(\"history\", []).filter((item) => item !== query)].slice(0, 12);\n  ModHub.storage.set(\"history\", history);\n  renderHistory();\n  const looksLikeUrl = /^https?:\\/\\//i.test(query) || /^[\\w-]+(\\.[\\w-]+)+(\\/\\S*)?$/.test(query);\n  const url = looksLikeUrl ? (/^https?:\\/\\//i.test(query) ? query : \"https://\" + query) : engine.value + encodeURIComponent(query);\n  await ModHub.openPage(url);\n};\nbody.append(form, hint, historyEl);\nrenderHistory();\ninput.focus();"
 }

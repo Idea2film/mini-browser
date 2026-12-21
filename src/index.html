@@ -27,6 +27,16 @@
       </select>
     </main>
 
+    <!-- Окно плагина: ядро даёт рамку, плагин рисует своё содержимое. -->
+    <section id="plugin-window" class="hidden" aria-label="Окно плагина">
+      <header id="plugin-window-head">
+        <span id="plugin-window-icon"></span>
+        <strong id="plugin-window-title"></strong>
+        <button id="plugin-window-close" type="button" aria-label="Закрыть окно плагина">×</button>
+      </header>
+      <div id="plugin-window-body"></div>
+    </section>
+
     <!-- Лист установки: каталог ModHub или локальный файл. -->
     <div id="install-sheet" class="hidden" role="dialog" aria-modal="true" aria-label="Установка плагина">
       <div class="sheet-card">

@@ -19,7 +19,7 @@ async fn start_drag(window: tauri::Window) -> Result<(), String> {
 
 // Создание дочернего окна строго в Физических Координатах родителя
 #[tauri::command]
-async fn create_tab_webview(app: tauri::AppHandle, url: String) -> Result<String, String> {
+async fn create_tab_webview(app: tauri::AppHandle, url: String, top_offset_px: Option<f64>) -> Result<String, String> {
     let main_win = app.get_webview_window("main").ok_or("Главное окно не найдено")?;
     let parsed_url = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
 
@@ -38,7 +38,7 @@ async fn create_tab_webview(app: tauri::AppHandle, url: String) -> Result<String
     let scale_factor = main_win.scale_factor().map_err(|e| e.to_string())?;
 
     // Смещение на 32px: только заголовок окна, остальное — белый холст с учетом DPI масштабирования
-    let top_offset = (32.0 * scale_factor) as i32;
+    let top_offset = (top_offset_px.unwrap_or(32.0) * scale_factor) as i32;
     let target_x = pos.x;
     let target_y = pos.y + top_offset;
     let target_w = size.width;
