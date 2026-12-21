@@ -169,3 +169,55 @@ button:hover {
   background-color: #a83232;
   color: #fff;
 }
+/* Вкладки */
+#tabs-bar {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 34px;
+  padding: 3px 8px;
+  background-color: #252525;
+  border-bottom: 1px solid #3c3c3c;
+  overflow-x: auto;
+}
+
+.tab-item {
+  display: flex;
+  align-items: center;
+  background-color: #333;
+  border: 1px solid #444;
+  border-radius: 4px;
+  overflow: hidden;
+  flex: 0 0 auto;
+  max-width: 220px;
+}
+
+.tab-item.active {
+  background-color: #0e639c;
+  border-color: #1177bb;
+}
+
+.tab-title {
+  background: transparent;
+  border: none;
+  color: #fff;
+  padding: 5px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tab-close {
+  background: transparent;
+  border: none;
+  border-left: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffaaaa;
+  padding: 5px 8px;
+  font-size: 11px;
+}
+
+.tab-close:hover {
+  background-color: #a83232;
+  color: #fff;
+}
