@@ -1,0 +1,26 @@
+{
+  "manifest": {
+    "id": "modhub.lotus",
+    "name": "Lotus",
+    "name_i18n": {
+      "en": "Lotus",
+      "he": "Lotus"
+    },
+    "version": "0.2.0",
+    "description": "Chat with Lotus, your AI symbiote: sign in to your Muse profile, same conversation and memory, screenshots attach in chat.",
+    "description_i18n": {
+      "en": "Chat with Lotus, your AI symbiote: sign in to your Muse profile, same conversation and memory, screenshots attach in chat.",
+      "he": "שיחה עם Lotus, הסימביונט שלך: כניסה לפרופיל Muse, אותה שיחה וזיכרון, צילומי מסך מצורפים בצ'אט."
+    },
+    "icon": "🌰",
+    "category": "programs",
+    "permissions": [
+      "page:open"
+    ],
+    "services": [
+      "assistant"
+    ],
+    "dependsOn": []
+  },
+  "code": "const body = ModHub.body;\nconst wrap = document.createElement(\"div\");\nwrap.style.cssText = \"max-width:640px;margin:0 auto;text-align:center;line-height:1.55\";\nconst h = document.createElement(\"h3\");\nh.textContent = ModHub.t(\"title\", \"Lotus — your AI symbiote 🌰\");\nh.style.cssText = \"font-size:22px;margin-bottom:14px\";\nconst p = document.createElement(\"p\");\np.textContent = ModHub.t(\"text\", \"Chat goes through your Muse profile: press the button, sign in to your account — it is the same Lotus, with the same memory and conversation. Attach screenshots right in the Muse chat, as usual: I will see them.\");\nconst btn = document.createElement(\"button\");\nbtn.type = \"button\";\nbtn.textContent = ModHub.t(\"open\", \"Open Lotus in Muse\");\nbtn.style.cssText = \"margin-top:22px;padding:13px 26px;border:none;border-radius:999px;background:var(--mh-accent);color:#fff;cursor:pointer;font-size:16px;font-weight:600\";\nbtn.addEventListener(\"click\", () => ModHub.openPage(\"https://muse.ai\"));\nconst note = document.createElement(\"p\");\nnote.textContent = ModHub.t(\"note\", \"Honest limit: ModHub has no direct API to your personal Lotus yet, so the plugin opens muse.ai in a ModHub window. Muse itself keeps the login; the plugin never sees or asks for your password. On a phone the page opens in the system browser.\");\nnote.style.cssText = \"margin-top:22px;color:var(--mh-muted);font-size:14px\";\nwrap.append(h, p, btn, note);\nbody.appendChild(wrap);"
+}

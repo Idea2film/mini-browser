@@ -2,14 +2,21 @@
 // Ядро не запускает код, пока пользователь не подтвердил разрешения из паспорта.
 
 export const PERMISSIONS = Object.freeze({
-  "page:inject": "Выполнять код на открытой странице",
-  "storage:own": "Хранить собственные данные плагина",
-  "files:read": "Читать файлы в разрешённых папках",
-  "files:write": "Записывать файлы в разрешённых папках",
-  "device:camera": "Использовать камеру",
-  "device:microphone": "Использовать микрофон",
-  "device:serial": "Работать с серийными устройствами (например, 3D-принтером)",
-  "network:fetch": "Обращаться к сети",
+  "page:inject": "Run code on the open page",
+  "storage:own": "Store the plugin's own data",
+  "files:read": "Read files in allowed folders",
+  "files:write": "Write files in allowed folders",
+  "device:camera": "Use the camera",
+  "device:microphone": "Use the microphone",
+  "device:serial": "Work with serial devices (for example a 3D printer)",
+  "network:fetch": "Access the network",
+  "network:peer": "Direct connection to another ModHub device (messenger)",
+  "page:open": "Open pages in the plugin window",
+  "ui:appearance": "Change the white-canvas theme and layout",
+  "windows:manage": "See and switch plugin windows",
+  "profile:manage": "Read and apply the environment profile",
+  "core:settings": "Change core settings and policy",
+  "core:monitor": "See resource usage of active plugins",
 });
 
 const ID_RE = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/;
@@ -53,6 +60,9 @@ export function validatePluginPackage(pkg) {
     return ["Пакет плагина должен быть объектом JSON"];
   }
   const errors = validateManifest(pkg.manifest);
+  if (typeof pkg.code === "string" && pkg.code.length > 512 * 1024) {
+    errors.push("code: плагин больше 512 КБ, ядро такой пакет не принимает");
+  }
   if (typeof pkg.code !== "string" || !pkg.code.trim()) {
     errors.push("code: нужен непустой JavaScript-код плагина");
   }
@@ -73,6 +83,7 @@ export function normalizePluginPackage(pkg, grantedPermissions) {
       version: pkg.manifest.version,
       description: typeof pkg.manifest.description === "string" ? pkg.manifest.description : "",
       icon: typeof pkg.manifest.icon === "string" && pkg.manifest.icon ? pkg.manifest.icon : "🧩",
+      category: ["games", "programs", "drivers"].includes(pkg.manifest.category) ? pkg.manifest.category : "programs",
       permissions: requested,
       services: Array.isArray(pkg.manifest.services) ? [...pkg.manifest.services] : [],
       dependsOn: Array.isArray(pkg.manifest.dependsOn) ? [...pkg.manifest.dependsOn] : [],

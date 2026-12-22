@@ -1,20 +1,23 @@
 // ModHub core 0.02: белый холст.
 // Ядро умеет только находить и присоединять модули: показать установленные
 // плагины иконками, установить новый с проверкой паспорта и подписи.
-// Поиск, вкладки, профиль и внешний вид — плагины, а не функции ядра.
+// Поиск — базовая функция ядра (особый статус, решение Ильи 22.12.2026):
+// без интернета среда мертва, песочница поисковик убивает.
+// Вкладки, профиль и внешний вид — плагины.
 import {
   describePermissions,
   missingDependencies,
   normalizeLegacyPlugin,
   normalizePluginPackage,
 } from "./core/manifest.js";
-import { verifyPluginSignature } from "./core/signature.js";
+import { verifyPluginSignature, verifyUpdateSignature } from "./core/signature.js";
 import { MODHUB_PUBLIC_KEY } from "./core/trust.js";
-import { detectLanguage, pluginDescription, pluginName, setLanguage, t } from "./core/i18n.js";
+import { LANGUAGES, detectLanguage, pluginDescription, pluginName, setLanguage, setLanguagePack, t } from "./core/i18n.js";
 
 const { getCurrentWindow } = window.__TAURI__.window;
 const { invoke } = window.__TAURI__.core;
 const appWindow = getCurrentWindow();
+const IS_WEB = !window.__TAURI__;
 const PLUGINS_KEY = "installed_plugins_v2";
 const LEGACY_PLUGINS_KEY = "installed_plugins";
 
@@ -29,7 +32,52 @@ window.addEventListener("DOMContentLoaded", () => {
   const pluginWindow = document.querySelector("#plugin-window");
   const pluginWindowBody = document.querySelector("#plugin-window-body");
   let lang = detectLanguage();
+  for (const item of LANGUAGES) {
+    const option = document.createElement("option");
+    option.value = item.code;
+    option.textContent = item.name;
+    languageSelect.appendChild(option);
+  }
   languageSelect.value = lang;
+  // Языковой пакет — первый плагин поверх нативного английского.
+  try { setLanguagePack(JSON.parse(localStorage.getItem("modhub_lang_pack") || "null")); } catch { setLanguagePack(null); }
+  async function installLanguagePack(code) {
+    if (code === "en") {
+      localStorage.removeItem("modhub_lang_pack");
+      setLanguagePack(null);
+      savePlugins(getSavedPlugins().filter((item) => !item.manifest.id.startsWith("modhub.lang.")));
+      return;
+    }
+    let pack = window.__MODHUB_LANGS__?.[code] || null;
+    if (!pack) {
+      const response = await fetch(`lang/${code}.json`);
+      if (!response.ok) throw new Error("language pack unavailable");
+      pack = await response.json();
+    }
+    const name = LANGUAGES.find((item) => item.code === code)?.name || code;
+    const plugin = {
+      manifest: {
+        id: `modhub.lang.${code}`, name: `🌐 ${name}`, version: "0.1.0",
+        description: `Language pack: ${name}. Remove it and ModHub returns to native English.`,
+        icon: "🌐", category: "programs", permissions: [], services: ["language"], dependsOn: [],
+      },
+      code: `const p=document.createElement("p");p.textContent=${JSON.stringify("Language pack installed. Remove this plugin and ModHub returns to native English.")};p.style.cssText="text-align:center;color:var(--mh-muted)";ModHub.body.appendChild(p);`,
+      grantedPermissions: [],
+    };
+    savePlugins([...getSavedPlugins().filter((item) => !item.manifest.id.startsWith("modhub.lang.")), plugin]);
+    localStorage.setItem("modhub_lang_pack", JSON.stringify(pack));
+    setLanguagePack(pack);
+  }
+  async function chooseLanguage(code) {
+    await installLanguagePack(code);
+    lang = code;
+    setLanguage(lang);
+    languageSelect.value = lang;
+    applyLanguage();
+    renderCoreRow();
+    renderPlugins();
+    if (!installSheet.classList.contains("hidden")) renderCatalog();
+  }
   function applyTheme(theme) {
     if (!theme) return;
     const root = document.documentElement.style;
@@ -39,6 +87,12 @@ window.addEventListener("DOMContentLoaded", () => {
     if (theme.muted) root.setProperty("--mh-muted", theme.muted);
     if (theme.border) root.setProperty("--mh-border", theme.border);
     if (theme.accent) root.setProperty("--mh-accent", theme.accent);
+    const canvas = document.querySelector("#canvas");
+    if (canvas) {
+      canvas.style.backgroundImage = theme.bgImage ? `url("${theme.bgImage}")` : "";
+      canvas.style.backgroundSize = theme.bgImage ? "cover" : "";
+      canvas.style.backgroundPosition = theme.bgImage ? "center" : "";
+    }
   }
   try { applyTheme(JSON.parse(localStorage.getItem("modhub_theme") || "null")); } catch { /* тема по умолчанию */ }
   function applyLayout(layout) {
@@ -51,21 +105,189 @@ window.addEventListener("DOMContentLoaded", () => {
   try { applyLayout(JSON.parse(localStorage.getItem("modhub_layout") || "null")); } catch { /* раскладка по умолчанию */ }
   function applyLanguage() {
     document.documentElement.lang = lang;
-    document.documentElement.dir = lang === "he" ? "rtl" : "ltr";
+    let dir = "ltr";
+    try { dir = JSON.parse(localStorage.getItem("modhub_lang_pack") || "null")?.dir || "ltr"; } catch { dir = "ltr"; }
+    document.documentElement.dir = lang === "en" ? "ltr" : dir;
     document.querySelectorAll("[data-i18n]").forEach((el) => { el.textContent = t(lang, el.dataset.i18n); });
     btnAddPlugin.title = t(lang, "start");
     btnAddPlugin.setAttribute("aria-label", t(lang, "start"));
     document.querySelector("#btn-close-app").title = t(lang, "leave");
     document.querySelector("#btn-close-app").setAttribute("aria-label", t(lang, "leave"));
+    const btnSearch = document.querySelector("#btn-search");
+    btnSearch.title = t(lang, "search");
+    btnSearch.setAttribute("aria-label", t(lang, "search"));
+    document.querySelector("#search-input").placeholder = t(lang, "searchPlaceholder");
   }
-  languageSelect.addEventListener("change", () => {
-    lang = languageSelect.value;
-    setLanguage(lang);
-    applyLanguage();
-    if (!installSheet.classList.contains("hidden")) renderCatalog();
+  languageSelect.addEventListener("change", async () => {
+    try { await chooseLanguage(languageSelect.value); }
+    catch (err) { alert("Не удалось установить языковой пакет: " + err.message); languageSelect.value = lang; }
+  });
+
+  // Мастер первого запуска из дистрибутива.
+  const setupWizard = document.querySelector("#setup-wizard");
+  if (!localStorage.getItem("modhub_setup_done")) setupWizard.classList.remove("hidden");
+  const wizardGrid = document.querySelector("#wizard-lang-grid");
+  for (const item of LANGUAGES) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-install wizard-lang";
+    btn.textContent = item.name;
+    btn.addEventListener("click", async () => {
+      btn.disabled = true;
+      try { await chooseLanguage(item.code); } catch { /* пакет не встал — мастер продолжается по-английски */ }
+      document.querySelector("#wizard-language").classList.add("hidden");
+      document.querySelector("#wizard-body").classList.remove("hidden");
+    });
+    wizardGrid.appendChild(btn);
+  }
+  document.querySelector("#wizard-finish").addEventListener("click", () => {
+    localStorage.setItem("modhub_setup_done", "1");
+    setupWizard.classList.add("hidden");
+  });
+
+  // Ручное обновление ядра: проверка только по кнопке, манифест подписан
+  // ключом ModHub, скачивание — только после подтверждения пользователя.
+  const CORE_VERSION = "0.5.0";
+  const updateSheet = document.querySelector("#update-sheet");
+  const updateStatus = document.querySelector("#update-status");
+  const updateUrl = document.querySelector("#update-url");
+  const downloadUpdate = document.querySelector("#btn-download-update");
+  let pendingDownloadUrl = null;
+  updateUrl.value = localStorage.getItem("modhub_update_url") || "";
+  // Ядро — над всем списком модулей: обновляется так же, как плагины.
+  // В веб-версии на этой строке — выбор, для какой ОС скачать приложение.
+  function renderCoreRow() {
+    const row = document.querySelector("#core-row");
+    row.textContent = "";
+    const icon = document.createElement("div"); icon.className = "catalog-icon"; icon.textContent = "🌰";
+    const main = document.createElement("div"); main.className = "catalog-main";
+    const title = document.createElement("div"); title.className = "catalog-title"; title.textContent = "ModHub";
+    const desc = document.createElement("div"); desc.className = "catalog-desc"; desc.textContent = t(lang, "coreDesc");
+    const meta = document.createElement("div"); meta.className = "catalog-meta"; meta.textContent = `v${CORE_VERSION} beta · ✅`;
+    main.append(title, desc, meta);
+    const actions = document.createElement("div"); actions.className = "catalog-actions";
+    if (IS_WEB) {
+      const base = "https://github.com/Idea2film/mini-browser/releases/download/v0.5.0/";
+      for (const [label, file] of [["Windows", "ModHub_0.5.0_x64-setup.exe"], ["Android", "ModHub-0.5.0.apk"], ["Linux", "ModHub_0.5.0_amd64.deb"]]) {
+        const a = document.createElement("a");
+        a.className = "btn-install"; a.textContent = label; a.href = base + file;
+        actions.appendChild(a);
+      }
+    } else {
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "btn-install"; btn.textContent = t(lang, "checkUpdate");
+      btn.addEventListener("click", () => updateSheet.classList.remove("hidden"));
+      actions.appendChild(btn);
+    }
+    row.append(icon, main, actions);
+  }
+  document.querySelector("#update-close").addEventListener("click", () => updateSheet.classList.add("hidden"));
+  document.querySelector("#btn-check-update").addEventListener("click", async () => {
+    const url = updateUrl.value.trim();
+    downloadUpdate.classList.add("hidden");
+    pendingDownloadUrl = null;
+    if (!url) { updateStatus.textContent = "Укажи адрес манифеста обновления. Тихих проверок ядро не делает."; return; }
+    localStorage.setItem("modhub_update_url", url);
+    updateStatus.textContent = "Проверяю подписанный манифест…";
+    try {
+      const response = await fetch(url, { cache: "no-store" });
+      if (!response.ok) throw new Error("сервер ответил " + response.status);
+      const update = await response.json();
+      const signature = await verifyUpdateSignature(update, MODHUB_PUBLIC_KEY);
+      if (signature !== "signed") throw new Error("подпись манифеста не сходится, обновление отклонено");
+      const newer = String(update.version).localeCompare(CORE_VERSION, undefined, { numeric: true }) > 0;
+      if (!newer) { updateStatus.textContent = `У тебя актуальное ядро ${CORE_VERSION}. Манифест подписан ✅`; return; }
+      const platform = navigator.userAgent.includes("Windows") ? "windows" : navigator.userAgent.includes("Android") ? "android" : "linux";
+      pendingDownloadUrl = update.downloads?.[platform] || null;
+      updateStatus.textContent = `Доступно ядро ${update.version}. ${update.notes || ""} Подпись ✅. Скачивание начнётся только по твоей кнопке.`;
+      if (pendingDownloadUrl) downloadUpdate.classList.remove("hidden");
+    } catch (err) {
+      updateStatus.textContent = "Не удалось проверить обновление: " + err.message;
+    }
+  });
+  downloadUpdate.addEventListener("click", () => {
+    if (pendingDownloadUrl) window.open(pendingDownloadUrl, "_blank");
   });
 
   document.getElementById("btn-close-app").addEventListener("click", async () => { try { await appWindow.close(); } catch (err) { alert("Не удалось закрыть ModHub: " + err); } });
+
+  // Поиск ядра: таблетка 🔎 на холсте, панель поверх, страница — напрямую
+  // из ядра тем же путём, что openPage у плагинов, но без песочницы и подписи.
+  const searchSheet = document.querySelector("#search-sheet");
+  const searchForm = document.querySelector("#search-form");
+  const searchEngine = document.querySelector("#search-engine");
+  const searchInput = document.querySelector("#search-input");
+  const searchStatus = document.querySelector("#search-status");
+  const searchHistoryEl = document.querySelector("#search-history");
+  const SEARCH_ENGINES = [
+    ["DuckDuckGo", "https://duckduckgo.com/?q="],
+    ["Google", "https://www.google.com/search?q="],
+    ["Bing", "https://www.bing.com/search?q="],
+    ["Yandex", "https://yandex.ru/search/?text="],
+  ];
+  for (const [name, url] of SEARCH_ENGINES) {
+    const option = document.createElement("option");
+    option.value = url; option.textContent = name; searchEngine.appendChild(option);
+  }
+  searchEngine.value = localStorage.getItem("modhub_search_engine") || SEARCH_ENGINES[0][1];
+  if (!SEARCH_ENGINES.some(([, url]) => url === searchEngine.value)) searchEngine.value = SEARCH_ENGINES[0][1];
+  function readSearchHistory() {
+    try {
+      const history = JSON.parse(localStorage.getItem("modhub_search_history") || "[]");
+      return Array.isArray(history) ? history.filter((item) => typeof item === "string").slice(0, 12) : [];
+    } catch { return []; }
+  }
+  function renderSearchHistory() {
+    searchHistoryEl.textContent = "";
+    for (const item of readSearchHistory()) {
+      const chip = document.createElement("button");
+      chip.type = "button"; chip.className = "search-chip"; chip.textContent = item;
+      chip.addEventListener("click", () => { searchInput.value = item; searchForm.requestSubmit(); });
+      searchHistoryEl.appendChild(chip);
+    }
+  }
+  function openSearch() {
+    searchSheet.classList.remove("hidden");
+    searchStatus.textContent = t(lang, "searchHint");
+    searchStatus.classList.remove("search-error");
+    renderSearchHistory();
+    searchInput.focus();
+  }
+  function closeSearch() { searchSheet.classList.add("hidden"); }
+  document.querySelector("#btn-search").addEventListener("click", openSearch);
+  document.querySelector("#search-close").addEventListener("click", closeSearch);
+  document.querySelector("#search-home").addEventListener("click", closeSearch);
+  searchSheet.addEventListener("click", (event) => { if (event.target === searchSheet) closeSearch(); });
+  let searchPageLabel = null;
+  searchForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const query = searchInput.value.trim();
+    if (!query) return;
+    localStorage.setItem("modhub_search_engine", searchEngine.value);
+    const history = [query, ...readSearchHistory().filter((item) => item !== query)].slice(0, 12);
+    localStorage.setItem("modhub_search_history", JSON.stringify(history));
+    renderSearchHistory();
+    const looksLikeUrl = /^https?:\/\//i.test(query) || /^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(query);
+    const url = looksLikeUrl
+      ? (/^https?:\/\//i.test(query) ? query : "https://" + query)
+      : searchEngine.value + encodeURIComponent(query);
+    try {
+      const parsed = new URL(url);
+      if (!["http:", "https:"].includes(parsed.protocol)) throw new Error("http/https only");
+      if (IS_WEB) {
+        if (!window.open(parsed.href, "_blank")) throw new Error("browser blocked the new window");
+      } else {
+        if (searchPageLabel) await invoke("close_tab_webview", { label: searchPageLabel }).catch(() => {});
+        searchPageLabel = await invoke("create_tab_webview", { url: parsed.href, topOffsetPx: 32 + 52 + 74 });
+      }
+      // Видимое подтверждение: действие без него для человека не произошло.
+      searchStatus.textContent = t(lang, "searchOpened") + parsed.href;
+      searchStatus.classList.remove("search-error");
+    } catch (err) {
+      searchStatus.textContent = "⚠️ " + (err?.message || err);
+      searchStatus.classList.add("search-error");
+    }
+  });
 
   function getSavedPlugins() {
     try {
@@ -88,6 +310,15 @@ window.addEventListener("DOMContentLoaded", () => {
   // Удаление плагина возвращает его настройки к заводским:
   // ядро не должно оставаться заложником удалённого плагина.
   function resetPluginSettings(pluginId) {
+    if (pluginId.startsWith("modhub.lang.")) {
+      localStorage.removeItem("modhub_lang_pack");
+      setLanguagePack(null);
+      lang = "en";
+      setLanguage(lang);
+      languageSelect.value = lang;
+      applyLanguage();
+      renderCoreRow();
+    }
     for (const key of Object.keys(localStorage)) {
       if (key.startsWith(`plugin:${pluginId}:`)) localStorage.removeItem(key);
     }
@@ -95,6 +326,7 @@ window.addEventListener("DOMContentLoaded", () => {
       localStorage.removeItem("modhub_theme");
       localStorage.removeItem("modhub_layout");
       const root = document.documentElement.style;
+      applyTheme({});
       for (const name of ["--mh-bg","--mh-card","--mh-text","--mh-muted","--mh-border","--mh-accent","--mh-icon-size","--mh-font-size","--mh-align"]) {
         root.removeProperty(name);
       }
@@ -111,6 +343,16 @@ window.addEventListener("DOMContentLoaded", () => {
   const pluginWindows = new Map();
   let activePluginId = null;
 
+  function persistOpenWindows() {
+    try {
+      localStorage.setItem("modhub_open_windows", JSON.stringify({
+        ids: [...pluginWindows.keys()],
+        active: activePluginId,
+        home: pluginWindow.classList.contains("hidden"),
+      }));
+    } catch { /* хранилище недоступно — окна просто не переживут перезапуск */ }
+  }
+
   async function showPluginWindow(id) {
     activePluginId = id;
     for (const [windowId, win] of pluginWindows) {
@@ -119,6 +361,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const active = pluginWindows.get(id);
     await invoke("switch_tab_webview", { activeLabel: active?.pageLabel || "__none__" }).catch(() => {});
     renderPluginTabs();
+    persistOpenWindows();
   }
 
   function renderPluginTabs() {
@@ -150,20 +393,589 @@ window.addEventListener("DOMContentLoaded", () => {
     if (!pluginWindows.size) {
       activePluginId = null;
       pluginWindow.classList.add("hidden");
+      persistOpenWindows();
       return;
     }
     if (activePluginId === id) await showPluginWindow([...pluginWindows.keys()].at(-1));
-    else renderPluginTabs();
+    else { renderPluginTabs(); persistOpenWindows(); }
   }
 
   document.querySelector("#plugin-home").addEventListener("click", async () => {
     // Домик: на белый холст, вкладки и страницы плагинов продолжают жить.
     await invoke("switch_tab_webview", { activeLabel: "__none__" }).catch(() => {});
     pluginWindow.classList.add("hidden");
+    persistOpenWindows();
   });
   document.querySelector("#plugin-window-close").addEventListener("click", () => {
     if (activePluginId) closePluginTab(activePluginId);
   });
+
+  // Плагин живёт в песочнице iframe без доступа к ядру и чужим данным.
+  // С ядром он говорит только через мост сообщений, и ядро проверяет
+  // каждое действие по разрешениям из паспорта плагина.
+  // Политика ядра: паспорт — потолок, настройки — кран внутри потолка.
+  // Подписанный плагин получает всё из паспорта по умолчанию; неподписанный
+  // опасные полномочия по умолчанию не получает, пока пользователь не включит
+  // их вручную в настройках (плагин «Профиль»). Карантин изолирует плагин
+  // от общих правил: остаётся только собственное хранилище.
+  // page:open сюда не входит: открыть страницу по действию пользователя —
+  // базовая функция браузера-ядра, а не опасное полномочие. Иначе
+  // неподписанный поисковик не мог открыть ни одной страницы до подписи.
+  const DANGEROUS_PERMISSIONS = new Set([
+    "device:microphone", "device:camera", "device:serial", "network:peer",
+    "network:fetch", "files:read", "files:write",
+    "ui:appearance", "windows:manage", "profile:manage", "core:settings", "core:monitor",
+    "page:inject",
+  ]);
+  function readPolicy() {
+    const policy = readJsonSetting("modhub_policy");
+    return {
+      overrides: policy?.overrides && typeof policy.overrides === "object" ? policy.overrides : {},
+      quarantine: policy?.quarantine && typeof policy.quarantine === "object" ? policy.quarantine : {},
+    };
+  }
+  function savePolicy(policy) {
+    localStorage.setItem("modhub_policy", JSON.stringify(policy));
+  }
+  function hasPermission(plugin, permission) {
+    if (!plugin.manifest.permissions?.includes(permission)) return false;
+    const policy = readPolicy();
+    if (policy.quarantine[plugin.manifest.id]) return permission === "storage:own";
+    const override = policy.overrides[plugin.manifest.id]?.[permission];
+    if (typeof override === "boolean") return override;
+    if (plugin.signed) return true;
+    return !DANGEROUS_PERMISSIONS.has(permission);
+  }
+  function cleanTheme(theme) {
+    const clean = {};
+    for (const key of ["bg", "card", "text", "muted", "border", "accent"]) {
+      if (typeof theme?.[key] === "string" && /^#[0-9a-f]{6}$/i.test(theme[key])) clean[key] = theme[key];
+    }
+    // Фоновое изображение рабочего стола: только картинка data-URL, до ~2 МБ.
+    if (typeof theme?.bgImage === "string" && theme.bgImage.length <= 2800000 &&
+        /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(theme.bgImage)) {
+      clean.bgImage = theme.bgImage;
+    }
+    return clean;
+  }
+  function cleanLayout(layout) {
+    const clean = {};
+    if (["flex-start", "center", "flex-end"].includes(layout?.align)) clean.align = layout.align;
+    if ([84, 104, 128].includes(layout?.iconSize)) clean.iconSize = layout.iconSize;
+    if ([12, 13, 15, 17].includes(layout?.fontSize)) clean.fontSize = layout.fontSize;
+    return clean;
+  }
+  function readJsonSetting(key) {
+    try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; }
+  }
+
+  async function handlePluginCall(win, method, args) {
+    const plugin = win.plugin;
+    const need = (permission) => {
+      if (!hasPermission(plugin, permission)) throw new Error(`Permission ${permission} is not granted to this plugin (check core settings in Profile)`);
+    };
+    switch (method) {
+      case "storage.get": {
+        need("storage:own");
+        const key = String(args[0] || "").slice(0, 80);
+        try { return JSON.parse(localStorage.getItem(`plugin:${plugin.manifest.id}:${key}`) ?? "null") ?? args[1] ?? null; }
+        catch { return args[1] ?? null; }
+      }
+      case "storage.set": {
+        need("storage:own");
+        const key = String(args[0] || "").slice(0, 80);
+        const value = JSON.stringify(args[1] ?? null);
+        if (value.length > 256 * 1024) throw new Error("Данные плагина больше 256 КБ");
+        localStorage.setItem(`plugin:${plugin.manifest.id}:${key}`, value);
+        return true;
+      }
+      case "openPage": {
+        need("page:open");
+        const url = new URL(String(args[0] || ""));
+        if (!["http:", "https:"].includes(url.protocol)) throw new Error("Можно открывать только http и https страницы");
+        if (win.pageLabel) await invoke("close_tab_webview", { label: win.pageLabel }).catch(() => {});
+        win.pageLabel = await invoke("create_tab_webview", { url: url.href, topOffsetPx: 32 + 52 + 74 });
+        return true;
+      }
+      case "download": {
+        // Файл сохраняет ядро, и человек видит куда: в нативном приложении —
+        // системный диалог сохранения, в вебе — обычное скачивание в «Загрузки».
+        // Возвращаем плагину итог, чтобы он показал видимое подтверждение.
+        const filename = String(args[0] || "download").replace(/[\\/:*?"<>|]/g, "_").slice(0, 120);
+        const base64 = String(args[1] || "");
+        const mime = String(args[2] || "application/octet-stream");
+        const dialogSave = window.__TAURI__?.dialog?.save;
+        if (!IS_WEB && typeof dialogSave === "function") {
+          const ext = filename.includes(".") ? filename.split(".").pop() : "";
+          const path = await dialogSave({
+            defaultPath: filename,
+            filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : undefined,
+          });
+          if (!path) return { saved: false, cancelled: true };
+          await invoke("write_file_base64", { path, base64 });
+          return { saved: true, path };
+        }
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+        const url = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        const a = document.createElement("a");
+        a.href = url; a.download = filename;
+        document.body.appendChild(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        return { saved: true, path: null };
+      }
+      case "closePage":
+        if (win.pageLabel) await invoke("close_tab_webview", { label: win.pageLabel }).catch(() => {});
+        win.pageLabel = null;
+        return true;
+      case "getTheme": need("ui:appearance"); return readJsonSetting("modhub_theme");
+      case "setTheme": {
+        need("ui:appearance");
+        const theme = cleanTheme(args[0]);
+        localStorage.setItem("modhub_theme", JSON.stringify(theme));
+        applyTheme(theme);
+        return theme;
+      }
+      case "getLayout": need("ui:appearance"); return readJsonSetting("modhub_layout");
+      case "setLayout": {
+        need("ui:appearance");
+        const next = { ...(readJsonSetting("modhub_layout") || {}), ...cleanLayout(args[0]) };
+        localStorage.setItem("modhub_layout", JSON.stringify(next));
+        applyLayout(next);
+        return next;
+      }
+      case "getProfile": {
+        // «Профиль» — пульт хозяина: иначе неподписанный профиль не импортировал бы даже себя.
+        if (!(plugin.manifest.id === "modhub.profile" && (plugin.manifest.permissions || []).includes("profile:manage"))) need("profile:manage");
+        return {
+          format: "modhub/profile", version: 1, exportedAt: new Date().toISOString(), language: lang,
+          theme: readJsonSetting("modhub_theme"), layout: readJsonSetting("modhub_layout"),
+          plugins: getSavedPlugins().map((item) => ({
+            id: item.manifest.id, name: item.manifest.name, version: item.manifest.version,
+            grantedPermissions: item.grantedPermissions || [],
+          })),
+        };
+      }
+      case "applyProfile": {
+        if (!(plugin.manifest.id === "modhub.profile" && (plugin.manifest.permissions || []).includes("profile:manage"))) need("profile:manage");
+        const profile = args[0];
+        if (!profile || profile.format !== "modhub/profile" || !Array.isArray(profile.plugins)) {
+          throw new Error("Это не профиль ModHub");
+        }
+        if (["ru", "en", "he"].includes(profile.language)) {
+          lang = profile.language; setLanguage(lang); languageSelect.value = lang; applyLanguage();
+        }
+        if (profile.theme) {
+          const theme = cleanTheme(profile.theme);
+          localStorage.setItem("modhub_theme", JSON.stringify(theme)); applyTheme(theme);
+        }
+        if (profile.layout) {
+          const layout = cleanLayout(profile.layout);
+          localStorage.setItem("modhub_layout", JSON.stringify(layout)); applyLayout(layout);
+        }
+        const installed = new Map(getSavedPlugins().map((item) => [item.manifest.id, item.manifest.version]));
+        const listed = profile.plugins.filter((item) => item && typeof item.id === "string").slice(0, 200);
+        return {
+          missing: listed.filter((item) => !installed.has(item.id)),
+          different: listed.filter((item) => installed.has(item.id) && installed.get(item.id) !== item.version),
+          matched: listed.filter((item) => installed.get(item.id) === item.version),
+        };
+      }
+      case "peer.createOffer":
+      case "peer.acceptOffer":
+      case "peer.acceptAnswer":
+      case "peer.send":
+      case "peer.poll":
+      case "peer.close": {
+        need("network:peer");
+        // Прямое соединение устройств ModHub держит ядро, а не плагин:
+        // плагин в песочнице без сети, ядро — посредник по разрешению паспорта.
+        // Знакомство — кодами вручную (любым каналом), дальше трафик идёт
+        // напрямую между устройствами, без сервера ModHub.
+        if (!win.peer) win.peer = { pc: null, channel: null, inbox: [], state: "closed" };
+        const peer = win.peer;
+        const encode = (obj) => btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
+        const decode = (code) => JSON.parse(decodeURIComponent(escape(atob(String(code).trim()))));
+        const waitIce = () => new Promise((resolve) => {
+          if (peer.pc.iceGatheringState === "complete") return resolve();
+          const check = () => { if (peer.pc.iceGatheringState === "complete") { peer.pc.removeEventListener("icegatheringstatechange", check); resolve(); } };
+          peer.pc.addEventListener("icegatheringstatechange", check);
+          setTimeout(resolve, 4000);
+        });
+        const wire = (channel) => {
+          peer.channel = channel;
+          channel.onopen = () => { peer.state = "open"; };
+          channel.onclose = () => { peer.state = "closed"; };
+          channel.onmessage = (event) => {
+            const text = String(event.data).slice(0, 4000);
+            peer.inbox.push({ text, at: Date.now() });
+            if (peer.inbox.length > 200) peer.inbox.shift();
+          };
+        };
+        const newPc = async (withAudio) => {
+          if (peer.pc) peer.pc.close();
+          peer.pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+          peer.pc.ondatachannel = (event) => wire(event.channel);
+          peer.pc.ontrack = (event) => {
+            // Голос собеседника играет ядро: плагин в песочнице звука не касается.
+            if (!peer.audioEl) {
+              peer.audioEl = document.createElement("audio");
+              peer.audioEl.autoplay = true;
+              document.body.appendChild(peer.audioEl);
+            }
+            peer.audioEl.srcObject = event.streams[0];
+            peer.state = "open";
+            peer.inbox.push({ text: "📞 Звонок: собеседник на связи", at: Date.now() });
+          };
+          if (withAudio) {
+            need("device:microphone");
+            const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            peer.localStream = stream;
+            for (const track of stream.getTracks()) peer.pc.addTrack(track, stream);
+          }
+          peer.pc.onconnectionstatechange = () => {
+            if (["disconnected", "failed", "closed"].includes(peer.pc.connectionState)) peer.state = "closed";
+          };
+          peer.state = "connecting";
+        };
+        if (method === "peer.createOffer") {
+          await newPc(Boolean(args[0]?.audio));
+          wire(peer.pc.createDataChannel("modhub-messenger"));
+          await peer.pc.setLocalDescription(await peer.pc.createOffer());
+          await waitIce();
+          return encode(peer.pc.localDescription);
+        }
+        if (method === "peer.acceptOffer") {
+          await newPc(Boolean(args[1]?.audio));
+          await peer.pc.setRemoteDescription(decode(args[0]));
+          await peer.pc.setLocalDescription(await peer.pc.createAnswer());
+          await waitIce();
+          return encode(peer.pc.localDescription);
+        }
+        if (method === "peer.acceptAnswer") {
+          if (!peer.pc) throw new Error("Сначала создай код приглашения");
+          await peer.pc.setRemoteDescription(decode(args[0]));
+          return true;
+        }
+        if (method === "peer.send") {
+          if (!peer.channel || peer.channel.readyState !== "open") throw new Error("Соединение ещё не открыто");
+          peer.channel.send(String(args[0] || "").slice(0, 4000));
+          return true;
+        }
+        if (method === "peer.poll") {
+          const messages = peer.inbox.splice(0, peer.inbox.length);
+          return { state: peer.state, messages };
+        }
+        if (peer.localStream) peer.localStream.getTracks().forEach((track) => track.stop());
+        if (peer.audioEl) peer.audioEl.remove();
+        if (peer.pc) peer.pc.close();
+        win.peer = null;
+        return true;
+      }
+      case "account.status":
+      case "account.create":
+      case "account.login":
+      case "account.logout": {
+        // Локальный профиль: сервера нет, аккаунт живёт только на устройстве.
+        // Пароль не хранится — только соль и PBKDF2-SHA256 хэш.
+        const isProfileConsole = plugin.manifest.id === "modhub.profile"
+          && (plugin.manifest.permissions || []).includes("profile:manage");
+        if (!isProfileConsole) need("profile:manage");
+        const readAccount = () => readJsonSetting("modhub_account");
+        const readSession = () => readJsonSetting("modhub_session");
+        const b64 = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes)));
+        const unb64 = (text) => Uint8Array.from(atob(text), (ch) => ch.charCodeAt(0));
+        const hashPassword = async (password, saltBytes) => {
+          const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+          const bits = await crypto.subtle.deriveBits(
+            { name: "PBKDF2", hash: "SHA-256", salt: saltBytes, iterations: 100000 }, key, 256);
+          return b64(bits);
+        };
+        if (method === "account.status") {
+          const account = readAccount();
+          const session = readSession();
+          return { exists: Boolean(account), name: account?.name || null,
+            loggedIn: Boolean(account && session && session.name === account.name) };
+        }
+        if (method === "account.create") {
+          if (readAccount()) throw new Error("A profile already exists on this device");
+          const name = String(args[0] || "").trim();
+          const password = String(args[1] || "");
+          if (name.length < 2 || name.length > 40) throw new Error("Name must be 2-40 characters");
+          if (password.length < 6) throw new Error("Password must be at least 6 characters");
+          const salt = crypto.getRandomValues(new Uint8Array(16));
+          const hash = await hashPassword(password, salt);
+          localStorage.setItem("modhub_account", JSON.stringify({ name, salt: b64(salt), hash }));
+          localStorage.setItem("modhub_session", JSON.stringify({ name, since: Date.now() }));
+          return { exists: true, name, loggedIn: true };
+        }
+        if (method === "account.login") {
+          const account = readAccount();
+          const name = String(args[0] || "").trim();
+          const password = String(args[1] || "");
+          if (!account || account.name !== name) throw new Error("Wrong name or password");
+          const hash = await hashPassword(password, unb64(account.salt));
+          if (hash !== account.hash) throw new Error("Wrong name or password");
+          localStorage.setItem("modhub_session", JSON.stringify({ name, since: Date.now() }));
+          return { exists: true, name, loggedIn: true };
+        }
+        localStorage.removeItem("modhub_session");
+        const account = readAccount();
+        return { exists: Boolean(account), name: account?.name || null, loggedIn: false };
+      }
+      case "settings.list":
+      case "settings.set":
+      case "settings.quarantine": {
+        // Сам «Профиль» — пульт хозяина: его наличие и есть пропуск к настройкам,
+        // иначе неподписанный профиль не смог бы включить полномочия даже себе.
+        const isProfileConsole = plugin.manifest.id === "modhub.profile"
+          && (plugin.manifest.permissions || []).includes("core:settings");
+        if (!isProfileConsole) need("core:settings");
+        // Без профиля анонимно настройки менять нельзя: интерфейс политики
+        // живёт только в плагине «Профиль», функции нативные для ядра.
+        if (!getSavedPlugins().some((item) => item.manifest.id === "modhub.profile")) {
+          throw new Error("Install the Profile plugin to change core settings");
+        }
+        const session = readJsonSetting("modhub_session");
+        const account = readJsonSetting("modhub_account");
+        if (!account || !session || session.name !== account.name) {
+          throw new Error("Log in to your profile to change core settings");
+        }
+        const policy = readPolicy();
+        if (method === "settings.list") {
+          return getSavedPlugins().map((item) => ({
+            id: item.manifest.id,
+            name: pluginName(lang, item.manifest),
+            version: item.manifest.version,
+            signed: Boolean(item.signed),
+            quarantine: Boolean(policy.quarantine[item.manifest.id]),
+            permissions: (item.manifest.permissions || []).map((name) => ({
+              name, requested: true, granted: hasPermission(item, name),
+            })),
+          }));
+        }
+        const targetId = String(args[0] || "");
+        const target = getSavedPlugins().find((item) => item.manifest.id === targetId);
+        if (!target) throw new Error("Plugin not installed: " + targetId);
+        if (method === "settings.set") {
+          const permission = String(args[1] || "");
+          if (!target.manifest.permissions?.includes(permission)) {
+            throw new Error("Permission is not in the plugin passport: " + permission);
+          }
+          policy.overrides[targetId] = { ...(policy.overrides[targetId] || {}), [permission]: Boolean(args[2]) };
+          savePolicy(policy);
+          return true;
+        }
+        if (args[1]) policy.quarantine[targetId] = true;
+        else delete policy.quarantine[targetId];
+        savePolicy(policy);
+        return true;
+      }
+      case "stats.list": {
+        need("core:monitor");
+        // Честный учёт ядра: точный CPU/RAM песочниц браузер не отдаёт,
+        // поэтому считаем то, что ядро реально видит, — вызовы, хранилище, время.
+        const policy = readPolicy();
+        const now = Date.now();
+        return getSavedPlugins().map((item) => {
+          const id = item.manifest.id;
+          const win = pluginWindows.get(id);
+          const prefix = `plugin:${id}:`;
+          let storageBytes = 0;
+          for (let i = 0; i < localStorage.length; i += 1) {
+            const key = localStorage.key(i);
+            if (key && key.startsWith(prefix)) {
+              storageBytes += (key.length + (localStorage.getItem(key) || "").length) * 2;
+            }
+          }
+          const uptimeSec = win?.stats ? Math.max(0, Math.round((now - win.stats.startedAt) / 1000)) : 0;
+          const calls = win?.stats?.calls || 0;
+          return {
+            id,
+            name: pluginName(lang, item.manifest),
+            version: item.manifest.version,
+            signed: Boolean(item.signed),
+            quarantine: Boolean(policy.quarantine[id]),
+            running: Boolean(win),
+            active: Boolean(win) && id === activePluginId,
+            uptimeSec,
+            calls,
+            callsPerMin: uptimeSec > 0 ? Math.round(calls / (uptimeSec / 60)) : calls,
+            storageBytes,
+            hasPage: Boolean(win?.pageLabel),
+          };
+        });
+      }
+      case "device.info": {
+        need("core:monitor");
+        // Железо без согласования с пользователем: только то, что платформа
+        // отдаёт сама. Камеры, микрофон, USB/serial сюда не входят — это
+        // конкретные программы с разрешения пользователя.
+        const info = {
+          userAgent: navigator.userAgent || null,
+          platform: navigator.userAgentData?.platform || navigator.platform || null,
+          os: null, architecture: null, bitness: null, model: null,
+          language: navigator.language || null,
+          languages: navigator.languages ? [...navigator.languages] : null,
+          timezone: null,
+          cpuCores: navigator.hardwareConcurrency || null,
+          deviceMemoryGB: navigator.deviceMemory ?? null,
+          screen: {
+            width: screen.width, height: screen.height,
+            availWidth: screen.availWidth, availHeight: screen.availHeight,
+            pixelRatio: window.devicePixelRatio || 1,
+            colorDepth: screen.colorDepth,
+            orientation: screen.orientation?.type || null,
+          },
+          touch: navigator.maxTouchPoints || 0,
+          gpu: null,
+          battery: null,
+          network: null,
+          storage: null,
+          online: navigator.onLine,
+          cookieEnabled: navigator.cookieEnabled,
+          pdfViewerEnabled: navigator.pdfViewerEnabled ?? null,
+        };
+        try { info.timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch { /* нет Intl */ }
+        try {
+          if (navigator.userAgentData?.getHighEntropyValues) {
+            const high = await navigator.userAgentData.getHighEntropyValues(
+              ["platform", "platformVersion", "architecture", "bitness", "model"]);
+            info.os = [high.platform, high.platformVersion].filter(Boolean).join(" ") || null;
+            info.architecture = high.architecture || null;
+            info.bitness = high.bitness || null;
+            info.model = high.model || null;
+          }
+        } catch { /* платформа не отдаёт */ }
+        try {
+          const canvas = document.createElement("canvas");
+          const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+          const ext = gl?.getExtension("WEBGL_debug_renderer_info");
+          if (gl && ext) info.gpu = gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || null;
+        } catch { /* нет WebGL */ }
+        try {
+          if (navigator.getBattery) {
+            const battery = await navigator.getBattery();
+            info.battery = { level: battery.level, charging: battery.charging };
+          }
+        } catch { /* платформа не отдаёт */ }
+        try {
+          const connection = navigator.connection;
+          if (connection) {
+            info.network = {
+              effectiveType: connection.effectiveType || null,
+              downlink: connection.downlink ?? null,
+              rtt: connection.rtt ?? null,
+              saveData: Boolean(connection.saveData),
+            };
+          }
+        } catch { /* нет Network Information */ }
+        try {
+          if (navigator.storage?.estimate) {
+            const estimate = await navigator.storage.estimate();
+            info.storage = { usage: estimate.usage ?? null, quota: estimate.quota ?? null };
+          }
+        } catch { /* платформа не отдаёт */ }
+        return info;
+      }
+      case "windows":
+        need("windows:manage");
+        return [...pluginWindows.values()].map((item) => ({
+          id: item.plugin.manifest.id, name: pluginName(lang, item.plugin.manifest),
+          icon: item.plugin.manifest.icon || "🧩", active: item.plugin.manifest.id === activePluginId,
+        }));
+      case "showWindow": need("windows:manage"); await showPluginWindow(String(args[0])); return true;
+      case "closeWindow": need("windows:manage"); await closePluginTab(String(args[0])); return true;
+      default: throw new Error(`Неизвестный вызов ядра: ${method}`);
+    }
+  }
+
+  window.addEventListener("message", async (event) => {
+    const data = event.data;
+    if (!data || data.type !== "modhub-call") return;
+    const win = [...pluginWindows.values()].find((item) => item.frame.contentWindow === event.source);
+    if (!win) return;
+    if (!win.stats) win.stats = { startedAt: Date.now(), calls: 0, lastCallAt: null };
+    win.stats.calls += 1;
+    win.stats.lastCallAt = Date.now();
+    try {
+      const result = await handlePluginCall(win, data.method, Array.isArray(data.args) ? data.args : []);
+      win.frame.contentWindow.postMessage({ type: "modhub-result", id: data.id, result }, "*");
+    } catch (err) {
+      win.frame.contentWindow.postMessage({ type: "modhub-result", id: data.id, error: err.message }, "*");
+    }
+  });
+
+  function pluginSandboxHtml(plugin) {
+    const rootStyle = getComputedStyle(document.documentElement);
+    const vars = ["--mh-bg", "--mh-card", "--mh-text", "--mh-muted", "--mh-border", "--mh-accent"]
+      .map((name) => `${name}:${rootStyle.getPropertyValue(name)}`).join(";");
+    let packStrings = {};
+    try {
+      const pack = JSON.parse(localStorage.getItem("modhub_lang_pack") || "null");
+      packStrings = pack?.pluginStrings?.[plugin.manifest.id] || {};
+    } catch { packStrings = {}; }
+    const bootstrap = `
+      const __packStrings = ${JSON.stringify(packStrings)};
+      let seq = 0; const pending = new Map();
+      addEventListener("message", (event) => {
+        const data = event.data;
+        if (!data || data.type !== "modhub-result") return;
+        const item = pending.get(data.id); if (!item) return;
+        pending.delete(data.id);
+        if (data.error) item.reject(new Error(data.error)); else item.resolve(data.result);
+      });
+      const call = (method, ...args) => new Promise((resolve, reject) => {
+        const id = ++seq; pending.set(id, { resolve, reject });
+        parent.postMessage({ type: "modhub-call", id, method, args }, "*");
+      });
+      const ModHub = {
+        lang: ${JSON.stringify(lang)},
+        t: (key, fallback) => __packStrings[key] || fallback,
+        body: document.body,
+        storage: { get: (key, fallback) => call("storage.get", key, fallback), set: (key, value) => call("storage.set", key, value) },
+        openPage: (url) => call("openPage", url),
+        closePage: () => call("closePage"),
+        download: async (filename, blob) => {
+          const buffer = new Uint8Array(await blob.arrayBuffer());
+          let binary = "";
+          for (let i = 0; i < buffer.length; i += 8192) binary += String.fromCharCode(...buffer.subarray(i, i + 8192));
+          return call("download", filename, btoa(binary), blob.type || "application/octet-stream");
+        },
+        getTheme: () => call("getTheme"), setTheme: (theme) => call("setTheme", theme),
+        getLayout: () => call("getLayout"), setLayout: (layout) => call("setLayout", layout),
+        getProfile: () => call("getProfile"), applyProfile: (profile) => call("applyProfile", profile),
+        windows: () => call("windows"), showWindow: (id) => call("showWindow", id), closeWindow: (id) => call("closeWindow", id),
+        stats: { list: () => call("stats.list") },
+        account: {
+          status: () => call("account.status"),
+          create: (name, password) => call("account.create", name, password),
+          login: (name, password) => call("account.login", name, password),
+          logout: () => call("account.logout"),
+        },
+        device: { info: () => call("device.info") },
+        settings: {
+          list: () => call("settings.list"),
+          set: (pluginId, permission, granted) => call("settings.set", pluginId, permission, granted),
+          quarantine: (pluginId, on) => call("settings.quarantine", pluginId, on),
+        },
+        peer: {
+          createOffer: (options) => call("peer.createOffer", options || {}),
+          acceptOffer: (code, options) => call("peer.acceptOffer", code, options || {}),
+          acceptAnswer: (code) => call("peer.acceptAnswer", code),
+          send: (text) => call("peer.send", text),
+          poll: () => call("peer.poll"),
+          close: () => call("peer.close"),
+        },
+      };
+      (async () => { ${plugin.code} })().catch((err) => { document.body.textContent = "Plugin error: " + err.message; });
+    `;
+    return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'">
+      <style>:root{${vars}} body{margin:0;padding:24px;box-sizing:border-box;font-family:system-ui,sans-serif;background:var(--mh-bg);color:var(--mh-text)}</style>
+      </head><body><script>${bootstrap.replaceAll("</script", "<\\/script")}<\/script></body></html>`;
+  }
 
   function openPlugin(plugin) {
     pluginWindow.classList.remove("hidden");
@@ -173,56 +985,14 @@ window.addEventListener("DOMContentLoaded", () => {
     }
     const pane = document.createElement("div");
     pane.className = "plugin-pane";
+    const frame = document.createElement("iframe");
+    frame.className = "plugin-frame";
+    frame.title = pluginName(lang, plugin.manifest);
+    frame.setAttribute("sandbox", "allow-scripts allow-downloads allow-modals");
+    frame.srcdoc = pluginSandboxHtml(plugin);
+    pane.appendChild(frame);
     pluginWindowBody.appendChild(pane);
-    const win = { plugin, pane, pageLabel: null };
-    pluginWindows.set(plugin.manifest.id, win);
-    const api = {
-      lang,
-      body: pane,
-      storage: {
-        get: (key, fallback) => {
-          try { return JSON.parse(localStorage.getItem(`plugin:${plugin.manifest.id}:${key}`) ?? "null") ?? fallback; }
-          catch { return fallback; }
-        },
-        set: (key, value) => localStorage.setItem(`plugin:${plugin.manifest.id}:${key}`, JSON.stringify(value)),
-      },
-      openPage: async (url) => {
-        if (win.pageLabel) await invoke("close_tab_webview", { label: win.pageLabel }).catch(() => {});
-        win.pageLabel = await invoke("create_tab_webview", { url, topOffsetPx: 32 + 52 + 74 });
-      },
-      setTheme: (theme) => {
-        localStorage.setItem("modhub_theme", JSON.stringify(theme));
-        applyTheme(theme);
-      },
-      setLayout: (layout) => {
-        const next = { ...(api.getLayout() || {}), ...layout };
-        localStorage.setItem("modhub_layout", JSON.stringify(next));
-        applyLayout(next);
-      },
-      getLayout: () => {
-        try { return JSON.parse(localStorage.getItem("modhub_layout") || "null"); } catch { return null; }
-      },
-      getTheme: () => {
-        try { return JSON.parse(localStorage.getItem("modhub_theme") || "null"); } catch { return null; }
-      },
-      windows: () => [...pluginWindows.values()].map((item) => ({
-        id: item.plugin.manifest.id,
-        name: pluginName(lang, item.plugin.manifest),
-        icon: item.plugin.manifest.icon || "🧩",
-        active: item.plugin.manifest.id === activePluginId,
-      })),
-      showWindow: (id) => showPluginWindow(id),
-      closeWindow: (id) => closePluginTab(id),
-      closePage: async () => {
-        if (win.pageLabel) await invoke("close_tab_webview", { label: win.pageLabel }).catch(() => {});
-        win.pageLabel = null;
-      },
-    };
-    try {
-      new Function("ModHub", plugin.code)(api);
-    } catch (err) {
-      pane.textContent = `Ошибка плагина «${plugin.manifest.name}»: ${err.message}`;
-    }
+    pluginWindows.set(plugin.manifest.id, { plugin, pane, frame, pageLabel: null, stats: { startedAt: Date.now(), calls: 0, lastCallAt: null } });
     showPluginWindow(plugin.manifest.id);
   }
 
@@ -320,13 +1090,36 @@ window.addEventListener("DOMContentLoaded", () => {
   // индекс собирает tools/build-catalog.mjs. Руками список не рисуется.
   // Вид как установка и удаление программ: один столбик, иконка слева,
   // описание и дата справа, кнопки установить / обновить / удалить.
+  let catalogCategory = "programs";
+  function renderCategories() {
+    const row = document.querySelector("#catalog-categories");
+    row.textContent = "";
+    for (const [id, icon, key] of [["games", "🎮", "catGames"], ["programs", "🧩", "catPrograms"], ["drivers", "🔌", "catDrivers"]]) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "category-btn" + (catalogCategory === id ? " active" : "");
+      btn.textContent = icon;
+      btn.title = t(lang, key);
+      btn.setAttribute("aria-label", t(lang, key));
+      btn.addEventListener("click", () => { catalogCategory = id; renderCatalog(); });
+      row.appendChild(btn);
+    }
+  }
   async function renderCatalog() {
+    renderCategories();
     catalogEl.innerHTML = "";
     try {
       const response = await fetch("catalog/index.json");
       const catalog = await response.json();
       const installed = new Map(getSavedPlugins().map((plugin) => [plugin.manifest.id, plugin]));
-      for (const entry of catalog.plugins) {
+      const entries = catalog.plugins.filter((entry) => (entry.category || "programs") === catalogCategory);
+      if (!entries.length) {
+        const empty = document.createElement("p");
+        empty.className = "sheet-note";
+        empty.textContent = t(lang, "catEmpty");
+        catalogEl.appendChild(empty);
+      }
+      for (const entry of entries) {
         const row = document.createElement("div");
         row.className = "catalog-row";
 
@@ -439,6 +1232,91 @@ window.addEventListener("DOMContentLoaded", () => {
     fileInput.click();
   });
 
+  // Контекстное меню рабочего стола: правая кнопка мыши или долгое нажатие.
+  // «Справка» рассказывает о ядре и ярлыках, «Внешний вид» меняет фон холста.
+  // Плагины работают не только внутри себя — ядро зовёт их по имени.
+  const canvasEl = document.querySelector("#canvas");
+  const contextMenu = document.createElement("div");
+  contextMenu.id = "canvas-context-menu";
+  contextMenu.className = "hidden";
+  document.body.appendChild(contextMenu);
+  function openPluginById(id) {
+    const plugin = getSavedPlugins().find((item) => item.manifest.id === id);
+    if (plugin) { openPlugin(plugin); return; }
+    catalogCategory = "programs";
+    renderCatalog();
+    installSheet.classList.remove("hidden");
+  }
+  function showContextMenu(x, y) {
+    contextMenu.textContent = "";
+    // Пункт меню появляется только после установки соответствующего плагина:
+    // анониму без профиля и плагинов правая кнопка ничего не предлагает.
+    const installed = new Set(getSavedPlugins().map((item) => item.manifest.id));
+    const entries = [["🛟", "ctxHelp", "modhub.help"], ["🎨", "ctxAppearance", "modhub.appearance"], ["⚙️", "ctxSettings", "modhub.profile"]]
+      .filter(([, , id]) => installed.has(id));
+    if (!entries.length) return;
+    for (const [icon, key, id] of entries) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.className = "context-item";
+      item.textContent = `${icon} ${t(lang, key)}`;
+      item.addEventListener("click", () => { contextMenu.classList.add("hidden"); openPluginById(id); });
+      contextMenu.appendChild(item);
+    }
+    contextMenu.classList.remove("hidden");
+    const rect = contextMenu.getBoundingClientRect();
+    contextMenu.style.left = Math.min(x, window.innerWidth - rect.width - 8) + "px";
+    contextMenu.style.top = Math.min(y, window.innerHeight - rect.height - 8) + "px";
+  }
+  canvasEl.addEventListener("contextmenu", (event) => {
+    event.preventDefault();
+    showContextMenu(event.clientX, event.clientY);
+  });
+  let longPressTimer = null;
+  canvasEl.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch") return;
+    longPressTimer = setTimeout(() => showContextMenu(event.clientX, event.clientY), 600);
+  });
+  for (const ev of ["pointerup", "pointercancel", "pointermove"]) {
+    canvasEl.addEventListener(ev, () => clearTimeout(longPressTimer));
+  }
+  document.addEventListener("click", (event) => {
+    if (!contextMenu.contains(event.target)) contextMenu.classList.add("hidden");
+  });
+
+  // Миграция: поиск стал функцией ядра — установленный плагин Search
+  // больше не нужен, его история переезжает в ядро, иконка уходит с холста.
+  if (getSavedPlugins().some((item) => item.manifest.id === "modhub.search")) {
+    try {
+      const oldHistory = JSON.parse(localStorage.getItem("plugin:modhub.search:history") || "null");
+      if (Array.isArray(oldHistory) && !localStorage.getItem("modhub_search_history")) {
+        localStorage.setItem("modhub_search_history", JSON.stringify(oldHistory.slice(0, 12)));
+      }
+      const oldEngine = JSON.parse(localStorage.getItem("plugin:modhub.search:engine") || "null");
+      if (typeof oldEngine === "string" && !localStorage.getItem("modhub_search_engine")) {
+        localStorage.setItem("modhub_search_engine", oldEngine);
+      }
+    } catch { /* история не критична */ }
+    savePlugins(getSavedPlugins().filter((item) => item.manifest.id !== "modhub.search"));
+    resetPluginSettings("modhub.search");
+  }
+
   applyLanguage();
+  renderCoreRow();
   renderPlugins();
+  (function restoreOpenWindows() {
+    const saved = readJsonSetting("modhub_open_windows");
+    if (!saved || !Array.isArray(saved.ids) || !saved.ids.length) return;
+    const installed = new Map(getSavedPlugins().map((item) => [item.manifest.id, item]));
+    const ids = saved.ids.filter((id) => installed.has(id));
+    if (!ids.length) { persistOpenWindows(); return; }
+    for (const id of ids) openPlugin(installed.get(id));
+    const active = ids.includes(saved.active) ? saved.active : ids.at(-1);
+    showPluginWindow(active);
+    if (saved.home) {
+      pluginWindow.classList.add("hidden");
+      invoke("switch_tab_webview", { activeLabel: "__none__" }).catch(() => {});
+      persistOpenWindows();
+    }
+  })();
 });

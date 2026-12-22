@@ -4,43 +4,146 @@
   "plugins": [
     {
       "id": "modhub.appearance",
-      "name": "Внешний вид",
-      "version": "0.3.0",
-      "description": "Внешний вид белого холста: темы и свои цвета, выравнивание иконок слева/по центру/справа, размер иконок и размер текста.",
+      "name": "Appearance",
+      "version": "0.4.0",
+      "description": "White canvas appearance: themes and custom colors, desktop background picture, icon alignment and sizes.",
       "icon": "🎨",
+      "category": "programs",
       "file": "modhub.appearance.plugin.json",
-      "updated": "2026-12-21",
-      "signed": false
-    },
-    {
-      "id": "modhub.profile",
-      "name": "Профиль",
-      "version": "0.1.0",
-      "description": "Экспорт и импорт профиля ModHub: плагины, версии и разрешения одним JSON.",
-      "icon": "👤",
-      "file": "modhub.profile.plugin.json",
-      "updated": "2026-12-21",
+      "updated": "2026-12-22",
       "signed": true
     },
     {
-      "id": "modhub.search",
-      "name": "Поисковик",
+      "id": "modhub.basket",
+      "name": "Smart Basket",
       "version": "0.2.0",
-      "description": "Личный поисковик: адрес или запрос, выбор поисковой системы, история только у пользователя, страница в своём окне плагина.",
-      "icon": "🔎",
-      "file": "modhub.search.plugin.json",
-      "updated": "2026-12-21",
-      "signed": false
+      "description": "Comparing goods and services by criteria: cards, price and its history, a waiting threshold.",
+      "icon": "🧺",
+      "category": "programs",
+      "file": "modhub.basket.plugin.json",
+      "updated": "2026-12-22",
+      "signed": true
+    },
+    {
+      "id": "modhub.help",
+      "name": "Help & Support",
+      "version": "0.2.0",
+      "description": "How to use ModHub: the blue plus, plugin passport and signature, sandbox, removal and factory defaults, core updates and support.",
+      "icon": "📖",
+      "category": "programs",
+      "name_i18n": {
+        "en": "Help & Support",
+        "he": "עזרה ותמיכה"
+      },
+      "description_i18n": {
+        "en": "How to use ModHub: the blue plus, plugin passports and signatures, the sandbox, removal and factory defaults, core updates, downloads and support.",
+        "he": "איך משתמשים ב-ModHub: הפלוס הכחול, דרכוני תוספים וחתימות, ארגז החול, הסרה והגדרות יצרן, עדכון הליבה, הורדות ותמיכה."
+      },
+      "file": "modhub.help.plugin.json",
+      "updated": "2026-12-22",
+      "signed": true
+    },
+    {
+      "id": "modhub.lines",
+      "name": "Lines",
+      "version": "0.1.0",
+      "description": "Классические «Линии» 9×15: шарики, уровни, волшебный радужный шар, именные сохранения, палитра художника.",
+      "icon": "🔴",
+      "category": "games",
+      "name_i18n": {
+        "en": "Lines",
+        "he": "קווים"
+      },
+      "description_i18n": {
+        "en": "Classic Lines 9×15: balls, levels, a magic rainbow ball, named saves, an artist palette.",
+        "he": "קווים קלאסי 9×15: כדורים, שלבים, כדור קסם בצבעי הקשת, שמירות בשם, פלטת אמן."
+      },
+      "file": "modhub.lines.plugin.json",
+      "updated": "2026-12-22",
+      "signed": true
+    },
+    {
+      "id": "modhub.monitor",
+      "name": "Resource Monitor",
+      "version": "0.2.0",
+      "description": "Task manager for ModHub: bridge calls, own storage and uptime of every active plugin, counted honestly by the core.",
+      "icon": "📊",
+      "category": "programs",
+      "name_i18n": {
+        "ru": "Монитор ресурсов",
+        "uk": "Монітор ресурсів",
+        "he": "צג משאבים"
+      },
+      "description_i18n": {
+        "ru": "Диспетчер задач ModHub: вызовы, собственное хранилище и время работы каждого активного плагина, честный учёт ядра.",
+        "uk": "Диспетчер завдань ModHub: виклики, власне сховище і час роботи кожного активного плагіна, чесний облік ядра.",
+        "he": "מנהל המשימות של ModHub: קריאות, אחסון עצמי וזמן פעילות של כל תוסף פעיל, בחשבון כן של הליבה."
+      },
+      "file": "modhub.monitor.plugin.json",
+      "updated": "2026-12-22",
+      "signed": true
+    },
+    {
+      "id": "modhub.notepad",
+      "name": "Notepad",
+      "version": "0.1.2",
+      "description": "Reader and rich-text editor closer to Word: opens .txt .md .html .rtf .docx .json .csv, saves .docx .txt .md .html .rtf, draft stays on your device.",
+      "icon": "📝",
+      "category": "programs",
+      "name_i18n": {
+        "ru": "Блокнот",
+        "uk": "Блокнот",
+        "he": "פנקס"
+      },
+      "description_i18n": {
+        "ru": "Читалка и редактор текста ближе к Word: открывает .txt .md .html .rtf .docx .json .csv, сохраняет .docx .txt .md .html .rtf, черновик только на твоём устройстве.",
+        "uk": "Читалка і редактор тексту ближче до Word: відкриває .txt .md .html .rtf .docx .json .csv, зберігає .docx .txt .md .html .rtf, чернетка лише на твоєму пристрої.",
+        "he": "קורא ועורך טקסט קרוב ל-Word: פותח .txt .md .html .rtf .docx .json .csv, שומר .docx .txt .md .html .rtf, הטיוטה נשארת במכשיר שלך."
+      },
+      "file": "modhub.notepad.plugin.json",
+      "updated": "2026-12-22",
+      "signed": true
+    },
+    {
+      "id": "modhub.profile",
+      "name": "Profile",
+      "version": "0.5.0",
+      "description": "Environment profile and core settings: export/import the plugin set as JSON, and manage plugin permissions and quarantine. Without this plugin core settings cannot be changed.",
+      "icon": "👤",
+      "category": "programs",
+      "file": "modhub.profile.plugin.json",
+      "updated": "2026-12-22",
+      "signed": true
+    },
+    {
+      "id": "modhub.stronghold",
+      "name": "Neiu Stronghold",
+      "version": "0.1.0",
+      "description": "Стратегия в духе Heroes и «Цивилизации»: открывать карту, добывать ресурсы, строить замок и город.",
+      "icon": "🏰",
+      "category": "games",
+      "name_i18n": {
+        "en": "Neiu Stronghold",
+        "he": "ניו סטרונגהולד"
+      },
+      "description_i18n": {
+        "en": "A strategy in the spirit of Heroes and Civilization: explore the map, gather resources, build a castle and a town.",
+        "he": "אסטרטגיה ברוח Heroes ו-Civilization: לחקור מפה, לאסוף משאבים, לבנות טירה ועיר."
+      },
+      "file": "modhub.stronghold.plugin.json",
+      "updated": "2026-12-22",
+      "signed": true
     },
     {
       "id": "modhub.tabs",
-      "name": "Вкладки",
-      "version": "0.2.1",
-      "description": "Вкладки окон плагинов и домик на главную: перемещение между белым холстом и страницами плагинов без завершения их работы.",
+      "name": "Tabs",
+      "version": "0.3.0",
+      "description": "Plugin windows as tabs and the home icon: moving between the white canvas and plugin pages.",
       "icon": "🗂️",
+      "category": "programs",
       "file": "modhub.tabs.plugin.json",
-      "updated": "2026-12-21",
-      "signed": false
+      "updated": "2026-12-22",
+      "signed": true
     }
   ]
 }

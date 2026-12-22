@@ -48,3 +48,22 @@ export async function verifyPluginSignature(pkg, publicKeyBase64Url) {
     return "invalid";
   }
 }
+
+// Подпись манифеста обновления ядра тем же ключом ModHub.
+export function canonicalUpdatePayload(update) {
+  return JSON.stringify({
+    version: update.version,
+    notes: update.notes || "",
+    downloads: update.downloads || {},
+  });
+}
+export async function verifyUpdateSignature(update, publicKeyBase64Url) {
+  if (!update?.signature) return "unsigned";
+  if (!publicKeyBase64Url) return "invalid";
+  try {
+    const key = await crypto.subtle.importKey("raw", base64UrlToBytes(publicKeyBase64Url), { name: "Ed25519" }, false, ["verify"]);
+    const ok = await crypto.subtle.verify({ name: "Ed25519" }, key, base64UrlToBytes(update.signature),
+      new TextEncoder().encode(canonicalUpdatePayload(update)));
+    return ok ? "signed" : "invalid";
+  } catch { return "invalid"; }
+}

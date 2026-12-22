@@ -1,25 +1,27 @@
-// Язык ядра: определяется по устройству, меняется вручную, хранится локально.
-// Словарь ядра маленький; описания плагинов переводят сами плагины/каталог.
+// Язык ядра: нативный английский, ядро лёгкое.
+// Остальные 24 языка — языковые пакеты-плагины поверх английского:
+// выбрал язык в мастере — пакет встал в фоне первым плагином;
+// удалил пакет — всё падает к заводскому английскому.
+export const LANGUAGES = [{"code": "en", "name": "English"}, {"code": "es", "name": "Español"}, {"code": "zh", "name": "中文"}, {"code": "hi", "name": "हिन्दी"}, {"code": "ar", "name": "العربية"}, {"code": "fr", "name": "Français"}, {"code": "pt", "name": "Português"}, {"code": "ru", "name": "Русский"}, {"code": "ur", "name": "اردو"}, {"code": "id", "name": "Bahasa Indonesia"}, {"code": "de", "name": "Deutsch"}, {"code": "ja", "name": "日本語"}, {"code": "tr", "name": "Türkçe"}, {"code": "ko", "name": "한국어"}, {"code": "vi", "name": "Tiếng Việt"}, {"code": "it", "name": "Italiano"}, {"code": "fa", "name": "فارسی"}, {"code": "pl", "name": "Polski"}, {"code": "uk", "name": "Українська"}, {"code": "nl", "name": "Nederlands"}, {"code": "th", "name": "ไทย"}, {"code": "bn", "name": "বাংলা"}, {"code": "he", "name": "עברית"}, {"code": "sw", "name": "Kiswahili"}, {"code": "ms", "name": "Bahasa Melayu"}];
+
 const STRINGS = {
-  ru: {
-    installTitle: "Установить плагин",
-    installNote: "Из каталога ModHub — под нашу гарантию: протестировано, вирусов нет, баги исправим. Локально — на твой риск.",
-    catalog: "Каталог ModHub",
-    local: "Локально",
-    chooseFile: "Выбрать файл плагина…",
-    localNote: "Подписанный плагин ядро отметит ✅. Без подписи установка возможна только на риск пользователя.",
-    install: "Установить",
-    update: "Обновить",
-    remove: "Удалить",
-    updated: "обновлён",
-    signed: "✅",
-    unsigned: "без подписи",
-    installed: "установлен",
-    catalogUnavailable: "Каталог недоступен.",
-    start: "Начать: установить плагин",
-    leave: "Уйти: закрыть ModHub",
-  },
   en: {
+    ctxHelp: "Help: about the core and shortcuts",
+    ctxAppearance: "Appearance and desktop background",
+    ctxSettings: "Settings",
+    catGames: "Games",
+    catPrograms: "Programs",
+    catDrivers: "Drivers",
+    catEmpty: "Nothing in this category yet.",
+    language: "Language",
+    coreDesc: "The ModHub core: a white canvas and a docking place for modules. It updates like plugins do — manually, with signature verification.",
+    checkUpdate: "Check for updates",
+    downloadApp: "Download the app",
+    wizardIntro: "A white canvas and modules. The core only finds, verifies and installs plugins — everything else is up to you.",
+    wizardGuarantee: "Guarantee — signed catalog plugins are tested, contain no malware, and bugs will be fixed. Local unsigned installation is at your own risk.",
+    wizardStart: "Start — the blue plus installs plugins, the red cross closes ModHub, the home icon returns to the canvas.",
+    wizardRemove: "Removal — remove a plugin and its settings return to factory defaults. Remove all and you are back to the white canvas.",
+    wizardFinish: "Start with the white canvas",
     installTitle: "Install a plugin",
     installNote: "From the ModHub catalog — under our guarantee: tested, no malware, bugs fixed. Locally — at your own risk.",
     catalog: "ModHub catalog",
@@ -35,73 +37,57 @@ const STRINGS = {
     installed: "installed",
     catalogUnavailable: "Catalog unavailable.",
     start: "Start: install a plugin",
+    search: "Search: an address or a query",
+    searchTitle: "Search",
+    searchPlaceholder: "Address or search query…",
+    searchGo: "Search",
+    searchHint: "An address opens as a page, a query goes to the chosen search engine. History stays only with you.",
+    searchOpened: "Opened: ",
     leave: "Leave: close ModHub",
-  },
-  he: {
-    installTitle: "התקנת תוסף",
-    installNote: "מהקטלוג של ModHub — באחריותנו: נבדק, בלי תוכנות זדוניות, באגים יתוקנו. מקומית — על אחריותך.",
-    catalog: "קטלוג ModHub",
-    local: "מקומי",
-    chooseFile: "בחירת קובץ תוסף…",
-    localNote: "הגרעין מסמן תוספים חתומים ✅. התקנה בלי חתימה היא על אחריות המשתמש.",
-    install: "התקנה",
-    update: "עדכון",
-    remove: "הסרה",
-    updated: "עודכן",
-    signed: "✅",
-    unsigned: "בלי חתימה",
-    installed: "מותקן",
-    catalogUnavailable: "הקטלוג לא זמין.",
-    start: "התחלה: התקנת תוסף",
-    leave: "יציאה: סגירת ModHub",
   },
 };
 
-const PLUGIN_DESCRIPTIONS = {
-  "modhub.search": {
-    en: "Opens pages and searches the web in its own plugin window.",
-    he: "פותח דפים ומחפש באינטרנט בחלון התוסף שלו.",
-  },
-  "modhub.profile": {
-    en: "Export and import your ModHub profile: plugins, versions and permissions in one JSON.",
-    he: "ייצוא וייבוא של פרופיל ModHub: תוספים, גרסאות והרשאות בקובץ JSON אחד.",
-  },
-  "modhub.tabs": {
-    en: "Plugin windows as tabs: switching does not stop other plugins.",
-    he: "חלונות תוספים ככרטיסיות: מעבר ביניהם לא עוצר תוספים אחרים.",
-  },
-  "modhub.appearance": {
-    en: "Themes and white-canvas styling to the user's taste.",
-    he: "ערכות נושא ועיצוב הקנבס הלבן לפי טעם המשתמש.",
-  },
-};
+let activePack = null;
+export function setLanguagePack(pack) {
+  activePack = pack && pack.strings ? pack : null;
+}
+export function getLanguagePack() { return activePack; }
 
 export function detectLanguage() {
   const saved = localStorage.getItem("modhub_language");
-  if (saved && STRINGS[saved]) return saved;
-  const device = (navigator.language || "ru").slice(0, 2).toLowerCase();
-  return STRINGS[device] ? device : "en";
+  if (saved && LANGUAGES.some((item) => item.code === saved)) return saved;
+  return "en";
 }
 
 export function setLanguage(lang) {
-  if (STRINGS[lang]) localStorage.setItem("modhub_language", lang);
+  if (LANGUAGES.some((item) => item.code === lang)) localStorage.setItem("modhub_language", lang);
 }
 
 export function t(lang, key) {
-  return STRINGS[lang]?.[key] || STRINGS.ru[key] || key;
+  if (lang !== "en" && activePack?.code === lang && activePack.strings[key]) return activePack.strings[key];
+  return STRINGS.en[key] || key;
 }
 
-const PLUGIN_NAMES = {
-  "modhub.search": { en: "Search", he: "חיפוש" },
-  "modhub.profile": { en: "Profile", he: "פרופיל" },
-  "modhub.tabs": { en: "Tabs", he: "כרטיסיות" },
-  "modhub.appearance": { en: "Appearance", he: "מראה" },
+const PLUGIN_NAMES_EN = {
+  "modhub.search": "Search",
+  "modhub.profile": "Profile",
+  "modhub.tabs": "Tabs",
+  "modhub.appearance": "Appearance",
+  "modhub.basket": "Smart Basket",
+  "modhub.help": "Help & Support",
+  "modhub.lines": "Lines",
+  "modhub.stronghold": "Neiu Stronghold",
+  "modhub.lotus": "Lotus",
+  "modhub.messenger": "Messenger",
 };
 
 export function pluginName(lang, entry) {
-  return entry.name_i18n?.[lang] || PLUGIN_NAMES[entry.id]?.[lang] || entry.name;
+  if (lang !== "en" && activePack?.code === lang && activePack.pluginNames?.[entry.id]) return activePack.pluginNames[entry.id];
+  if (lang === "en") return entry.name_i18n?.en || PLUGIN_NAMES_EN[entry.id] || entry.name;
+  return entry.name_i18n?.[lang] || entry.name;
 }
 
 export function pluginDescription(lang, entry) {
-  return entry.description_i18n?.[lang] || PLUGIN_DESCRIPTIONS[entry.id]?.[lang] || entry.description;
+  if (lang === "en") return entry.description_i18n?.en || entry.description;
+  return entry.description_i18n?.[lang] || entry.description_i18n?.en || entry.description;
 }

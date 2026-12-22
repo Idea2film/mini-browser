@@ -18,14 +18,47 @@
       <section id="canvas-plugins" aria-label="Установленные плагины"></section>
       <div class="canvas-actions">
         <button id="btn-add-plugin" type="button" title="Начать: установить плагин" aria-label="Начать: установить плагин">+</button>
+        <button id="btn-search" type="button" title="Поиск: адрес или запрос" aria-label="Поиск: адрес или запрос">🔎</button>
         <button id="btn-close-app" type="button" title="Уйти: закрыть ModHub" aria-label="Уйти: закрыть ModHub">×</button>
       </div>
-      <select id="language-select" aria-label="Language">
-        <option value="ru">Русский</option>
-        <option value="en">English</option>
-        <option value="he">עברית</option>
-      </select>
     </main>
+
+    <!-- Мастер первого запуска: вливается в дистрибутив. -->
+    <div id="setup-wizard" class="hidden" role="dialog" aria-modal="true" aria-label="Мастер установки ModHub">
+      <div class="sheet-card wizard-card">
+        <div id="wizard-language">
+          <h1>ModHub 0.05 beta</h1>
+          <p class="sheet-note">Язык · Language · שפה</p>
+          <div id="wizard-lang-grid" class="wizard-lang-grid"></div>
+        </div>
+        <div id="wizard-body" class="hidden">
+          <h1>ModHub 0.05 beta</h1>
+          <p class="sheet-note" data-i18n="wizardIntro">Белый холст и модули. Ядро только находит, проверяет и устанавливает плагины — всё остальное делаешь ты сам.</p>
+          <ol class="wizard-steps">
+            <li data-i18n="wizardGuarantee">Гарантия — подписанные плагины из каталога протестированы, вирусов нет, баги исправим. Локальная установка без подписи — на твой риск.</li>
+            <li data-i18n="wizardStart">Начало — синий плюс устанавливает плагины, красный крест закрывает ModHub, домик возвращает на главную.</li>
+            <li data-i18n="wizardRemove">Удаление — удалил плагин, его настройки вернулись к заводским. Удалил все — снова белый холст.</li>
+          </ol>
+          <button id="wizard-finish" type="button" class="btn-install" data-i18n="wizardFinish">Начать с белого холста</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Ручное обновление ядра: только по кнопке пользователя. -->
+    <div id="update-sheet" class="hidden" role="dialog" aria-modal="true" aria-label="Обновление ядра">
+      <div class="sheet-card">
+        <button id="update-close" type="button" aria-label="Закрыть">✕</button>
+        <h1>Обновление ядра</h1>
+        <p id="update-status" class="sheet-note">Текущая версия: 0.05 beta. Обновление проверяется только вручную, по твоей кнопке.</p>
+        <label class="sheet-note">Адрес манифеста обновления
+          <input id="update-url" type="url" placeholder="https://…/modhub-update.json" />
+        </label>
+        <div class="update-actions">
+          <button id="btn-check-update" type="button" class="btn-install">Проверить</button>
+          <button id="btn-download-update" type="button" class="btn-install hidden">Скачать обновление</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Окно плагина: ядро даёт рамку, плагин рисует своё содержимое. -->
     <section id="plugin-window" class="hidden" aria-label="Окно плагина">
@@ -37,17 +70,39 @@
       <div id="plugin-window-body"></div>
     </section>
 
+    <!-- Поиск — базовая функция ядра, а не плагин: без интернета среда мертва,
+         поэтому поисковик не живёт в песочнице и не зависит от подписи. -->
+    <div id="search-sheet" class="hidden" role="dialog" aria-modal="true" aria-label="Поиск">
+      <div class="sheet-card search-card">
+        <button id="search-home" type="button" title="На главную: белый холст" aria-label="На главную">🏠</button>
+        <button id="search-close" type="button" aria-label="Закрыть">✕</button>
+        <h1 data-i18n="searchTitle">Поиск</h1>
+        <form id="search-form">
+          <select id="search-engine" aria-label="Search engine"></select>
+          <input id="search-input" type="text" autocomplete="off" placeholder="Адрес или поисковый запрос…" />
+          <button id="search-go" type="submit" class="btn-install" data-i18n="searchGo">Искать</button>
+        </form>
+        <p id="search-status" class="sheet-note" role="status" data-i18n="searchHint">Адрес откроется как страница, запрос уйдёт в выбранный поисковик. История остаётся только у тебя.</p>
+        <div id="search-history"></div>
+      </div>
+    </div>
+
     <!-- Лист установки: каталог ModHub или локальный файл. -->
     <div id="install-sheet" class="hidden" role="dialog" aria-modal="true" aria-label="Установка плагина">
       <div class="sheet-card">
         <button id="install-close" type="button" aria-label="Закрыть">✕</button>
         <h1 data-i18n="installTitle">Установить плагин</h1>
         <p class="sheet-note" data-i18n="installNote">Из каталога ModHub — под нашу гарантию: протестировано, вирусов нет, баги исправим. Локально — на твой риск.</p>
+        <div id="core-row" class="catalog-row core-row"></div>
         <h2 data-i18n="catalog">Каталог ModHub</h2>
+        <div id="catalog-categories" class="catalog-categories" role="tablist"></div>
         <div id="catalog" class="catalog"></div>
         <h2 data-i18n="local">Локально</h2>
         <button id="btn-install-local" type="button" data-i18n="chooseFile">Выбрать файл плагина…</button>
         <p class="sheet-note" data-i18n="localNote">Подписанный плагин ядро отметит ✅. Без подписи установка возможна только на риск пользователя.</p>
+        <p class="sheet-note"><span data-i18n="language">Язык</span>
+          <select id="language-select" aria-label="Language"></select>
+        </p>
       </div>
     </div>
   </div>

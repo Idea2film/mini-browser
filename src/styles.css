@@ -14,11 +14,13 @@ body, html { width: 100%; height: 100%; overflow: hidden; font-family: system-ui
 .canvas-plugin:hover { border-color: #bbb; background: #fafafa; }
 .canvas-plugin .icon { font-size: 28px; }
 .canvas-plugin .signed { color: #1a7f37; font-size: 11px; }
-/* Две равнозначные таблетки по центру: синий + начать, красный × уйти. */
-.canvas-actions { display: flex; gap: 28px; align-items: center; justify-content: center; }
+/* Три равнозначные таблетки по центру: синий + начать, 🔎 поиск ядра, красный × уйти. */
+.canvas-actions { display: flex; gap: 28px; align-items: center; justify-content: center; flex-wrap: wrap; }
 .canvas-actions button { width: 132px; height: 72px; border-radius: 999px; font-size: 42px; line-height: 1; color: #fff; border: none; cursor: pointer; }
 #btn-add-plugin { background: var(--mh-accent); box-shadow: 0 8px 22px rgba(21,101,192,.35); }
 #btn-add-plugin:hover { background: #1e88e5; }
+#btn-search { background: #2e7d32; box-shadow: 0 8px 22px rgba(46,125,50,.32); font-size: 34px; }
+#btn-search:hover { background: #388e3c; }
 #btn-close-app { background: #c62828; box-shadow: 0 8px 22px rgba(198,40,40,.32); }
 #btn-close-app:hover { background: #e53935; }
 
@@ -75,3 +77,59 @@ body, html { width: 100%; height: 100%; overflow: hidden; font-family: system-ui
 
 #plugin-home { border: 1px solid var(--mh-border); background: var(--mh-card); border-radius: 999px; width: 42px; height: 38px; font-size: 19px; cursor: pointer; flex: 0 0 auto; }
 #plugin-home:hover { border-color: var(--mh-accent); }
+
+.plugin-frame { width: 100%; height: calc(100vh - 150px); border: none; background: var(--mh-bg); }
+
+.core-row { margin-top: 14px; }
+.core-row a.btn-install { text-decoration: none; display: inline-block; }
+.wizard-lang-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
+#wizard-body.hidden, #wizard-language.hidden { display: none; }
+#setup-wizard, #update-sheet { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 50; }
+#setup-wizard.hidden, #update-sheet.hidden { display: none; }
+.wizard-steps { line-height: 1.65; }
+#update-url { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 11px 14px; border: 1px solid var(--mh-border); border-radius: 12px; }
+.update-actions { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
+
+/* Вертикальные смартфоны: по умолчанию три иконки в ряд, таблетки компактнее.
+   Плагин «Внешний вид» по-прежнему может уменьшить иконки и вместить больше. */
+@media (max-width: 600px) {
+  #canvas { gap: 18px; padding: 16px; }
+  #canvas-plugins { grid-template-columns: repeat(3, min(var(--mh-icon-size), calc((100vw - 76px) / 3))); gap: 10px; }
+  .canvas-plugin { width: min(var(--mh-icon-size), calc((100vw - 76px) / 3)); height: min(var(--mh-icon-size), calc((100vw - 76px) / 3)); padding: 8px 4px; }
+  .canvas-actions { gap: 12px; }
+  .canvas-actions button { width: 92px; height: 56px; font-size: 32px; }
+  #btn-search { font-size: 26px; }
+}
+
+/* Категории каталога: три иконки в одну строку — игры, программы, драйверы. */
+.catalog-categories { display: flex; gap: 10px; margin: 4px 0 14px; }
+.category-btn { width: 52px; height: 52px; border-radius: 14px; border: 1px solid var(--mh-border); background: var(--mh-card); font-size: 26px; cursor: pointer; }
+.category-btn.active { border-color: var(--mh-accent); box-shadow: 0 0 0 2px var(--mh-accent) inset; }
+
+/* Контекстное меню рабочего стола по правой кнопке. */
+#canvas-context-menu { position: fixed; z-index: 60; background: var(--mh-card); color: var(--mh-text); border: 1px solid var(--mh-border); border-radius: 14px; box-shadow: 0 14px 40px rgba(0,0,0,.22); padding: 6px; display: flex; flex-direction: column; min-width: 260px; }
+#canvas-context-menu.hidden { display: none; }
+.context-item { text-align: left; border: none; background: transparent; color: var(--mh-text); padding: 12px 14px; border-radius: 10px; font-size: 15px; cursor: pointer; }
+.context-item:hover { background: var(--mh-bg); }
+
+.wizard-lang-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin-top: 18px; max-height: 52vh; overflow-y: auto; }
+.wizard-lang { padding: 12px 10px; }
+
+/* Панель поиска ядра: та же карточка, что у листа установки. */
+#search-sheet { position: fixed; inset: 0; background: rgba(0,0,0,.28); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 40; }
+#search-sheet.hidden { display: none; }
+.search-card { width: min(640px, 100%); }
+#search-home { position: absolute; top: 12px; left: 12px; border: 1px solid var(--mh-border); background: var(--mh-card); border-radius: 999px; width: 42px; height: 38px; font-size: 19px; cursor: pointer; }
+#search-home:hover { border-color: var(--mh-accent); }
+#search-close { position: absolute; top: 12px; right: 12px; border: none; background: transparent; font-size: 16px; cursor: pointer; color: #666; }
+.search-card h1 { text-align: center; }
+#search-form { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+#search-engine { padding: 12px; border: 1px solid var(--mh-border); border-radius: 999px; background: var(--mh-card); color: var(--mh-text); cursor: pointer; }
+#search-input { flex: 1; min-width: 180px; padding: 12px 16px; border: 1px solid var(--mh-border); border-radius: 999px; font-size: 16px; outline: none; background: var(--mh-card); color: var(--mh-text); }
+#search-input:focus { border-color: var(--mh-accent); }
+#search-go { padding: 12px 22px; border-radius: 999px; font-size: 15px; cursor: pointer; }
+#search-status { text-align: center; overflow-wrap: anywhere; }
+#search-status.search-error { color: #c62828; }
+#search-history { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
+.search-chip { border: 1px solid var(--mh-border); background: var(--mh-card); color: var(--mh-text); border-radius: 999px; padding: 7px 12px; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-chip:hover { border-color: var(--mh-accent); }
