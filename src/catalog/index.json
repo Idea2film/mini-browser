@@ -5,91 +5,128 @@
     {
       "id": "modhub.appearance",
       "name": "Appearance",
-      "version": "0.4.0",
-      "description": "White canvas appearance: themes and custom colors, desktop background picture, icon alignment and sizes.",
-      "icon": "🎨",
+      "version": "0.6.3",
+      "description": "White canvas appearance: themes, desktops, icons, core pills and your own fonts for the desktop, Notepad and Paint.",
+      "icon": "🖼️",
       "category": "programs",
+      "services": [
+        "appearance"
+      ],
+      "theme": true,
+      "creates": [],
       "file": "modhub.appearance.plugin.json",
-      "updated": "2026-12-22",
+      "updated": "2026-12-23",
       "signed": true
     },
     {
       "id": "modhub.basket",
       "name": "Smart Basket",
-      "version": "0.2.0",
+      "version": "0.3.4",
       "description": "Comparing goods and services by criteria: cards, price and its history, a waiting threshold.",
       "icon": "🧺",
       "category": "programs",
+      "services": [
+        "basket"
+      ],
+      "theme": true,
+      "creates": [],
       "file": "modhub.basket.plugin.json",
-      "updated": "2026-12-22",
+      "updated": "2026-12-23",
       "signed": true
     },
     {
       "id": "modhub.help",
       "name": "Help & Support",
-      "version": "0.2.0",
-      "description": "How to use ModHub: the blue plus, plugin passport and signature, sandbox, removal and factory defaults, core updates and support.",
+      "version": "0.2.3",
+      "description": "How to use Modhub: the blue plus, plugin passport and signature, sandbox, removal and factory defaults, core updates and support.",
       "icon": "📖",
       "category": "programs",
+      "services": [
+        "help"
+      ],
+      "theme": true,
+      "creates": [],
       "name_i18n": {
         "en": "Help & Support",
         "he": "עזרה ותמיכה"
       },
       "description_i18n": {
-        "en": "How to use ModHub: the blue plus, plugin passports and signatures, the sandbox, removal and factory defaults, core updates, downloads and support.",
-        "he": "איך משתמשים ב-ModHub: הפלוס הכחול, דרכוני תוספים וחתימות, ארגז החול, הסרה והגדרות יצרן, עדכון הליבה, הורדות ותמיכה."
+        "en": "How to use Modhub: the blue plus, plugin passports and signatures, the sandbox, removal and factory defaults, core updates, downloads and support.",
+        "he": "איך משתמשים ב-Modhub: הפלוס הכחול, דרכוני תוספים וחתימות, ארגז החול, הסרה והגדרות יצרן, עדכון הליבה, הורדות ותמיכה."
       },
       "file": "modhub.help.plugin.json",
-      "updated": "2026-12-22",
+      "updated": "2026-12-23",
       "signed": true
     },
     {
       "id": "modhub.lines",
       "name": "Lines",
-      "version": "0.1.0",
-      "description": "Классические «Линии» 9×15: шарики, уровни, волшебный радужный шар, именные сохранения, палитра художника.",
+      "version": "0.2.1",
+      "description": "Classic Lines on a 9 by 15 board. Make lines of five balls. Win a magic rainbow ball. Save your game by name. Change the colors.",
       "icon": "🔴",
       "category": "games",
+      "services": [
+        "game"
+      ],
+      "theme": false,
+      "creates": [],
       "name_i18n": {
         "en": "Lines",
         "he": "קווים"
       },
       "description_i18n": {
-        "en": "Classic Lines 9×15: balls, levels, a magic rainbow ball, named saves, an artist palette.",
+        "en": "Classic Lines on a 9 by 15 board. Make lines of five balls. Win a magic rainbow ball. Save your game by name. Change the colors.",
         "he": "קווים קלאסי 9×15: כדורים, שלבים, כדור קסם בצבעי הקשת, שמירות בשם, פלטת אמן."
       },
       "file": "modhub.lines.plugin.json",
-      "updated": "2026-12-22",
+      "updated": "2026-12-23",
       "signed": true
     },
     {
       "id": "modhub.monitor",
       "name": "Resource Monitor",
-      "version": "0.2.0",
-      "description": "Task manager for ModHub: bridge calls, own storage and uptime of every active plugin, counted honestly by the core.",
+      "version": "0.2.3",
+      "description": "Task manager for Modhub: bridge calls, own storage and uptime of every active plugin, counted honestly by the core.",
       "icon": "📊",
       "category": "programs",
+      "services": [
+        "monitor"
+      ],
+      "theme": true,
+      "creates": [],
       "name_i18n": {
         "ru": "Монитор ресурсов",
         "uk": "Монітор ресурсів",
         "he": "צג משאבים"
       },
       "description_i18n": {
-        "ru": "Диспетчер задач ModHub: вызовы, собственное хранилище и время работы каждого активного плагина, честный учёт ядра.",
-        "uk": "Диспетчер завдань ModHub: виклики, власне сховище і час роботи кожного активного плагіна, чесний облік ядра.",
-        "he": "מנהל המשימות של ModHub: קריאות, אחסון עצמי וזמן פעילות של כל תוסף פעיל, בחשבון כן של הליבה."
+        "ru": "Диспетчер задач Modhub: вызовы, собственное хранилище и время работы каждого активного плагина, честный учёт ядра.",
+        "uk": "Диспетчер завдань Modhub: виклики, власне сховище і час роботи кожного активного плагіна, чесний облік ядра.",
+        "he": "מנהל המשימות של Modhub: קריאות, אחסון עצמי וזמן פעילות של כל תוסף פעיל, בחשבון כן של הליבה."
       },
       "file": "modhub.monitor.plugin.json",
-      "updated": "2026-12-22",
+      "updated": "2026-12-23",
       "signed": true
     },
     {
       "id": "modhub.notepad",
       "name": "Notepad",
-      "version": "0.1.2",
+      "version": "0.3.4",
       "description": "Reader and rich-text editor closer to Word: opens .txt .md .html .rtf .docx .json .csv, saves .docx .txt .md .html .rtf, draft stays on your device.",
       "icon": "📝",
       "category": "programs",
+      "services": [
+        "editor",
+        "text-editor"
+      ],
+      "theme": true,
+      "creates": [
+        {
+          "service": "text-editor",
+          "label": "Document",
+          "icon": "📄"
+        }
+      ],
       "name_i18n": {
         "ru": "Блокнот",
         "uk": "Блокнот",
@@ -101,48 +138,112 @@
         "he": "קורא ועורך טקסט קרוב ל-Word: פותח .txt .md .html .rtf .docx .json .csv, שומר .docx .txt .md .html .rtf, הטיוטה נשארת במכשיר שלך."
       },
       "file": "modhub.notepad.plugin.json",
-      "updated": "2026-12-22",
+      "updated": "2026-12-23",
+      "signed": true
+    },
+    {
+      "id": "modhub.paint",
+      "name": "Paint",
+      "version": "0.6.2",
+      "description": "Image editor closer to Photopea. Opens and saves PSD with layers, 8, 16 or 32 bit. PNG, JPEG, WebP and more. Layers with blend modes, selection, history, resize, rotate, flip, brushes, text, filters, hotkeys. Save a picture, or save the whole project with layers.",
+      "icon": "🎨",
+      "category": "programs",
+      "services": [
+        "editor",
+        "image-editor"
+      ],
+      "theme": true,
+      "creates": [
+        {
+          "service": "image-editor",
+          "label": "Drawing",
+          "icon": "🎨"
+        }
+      ],
+      "name_i18n": {
+        "ru": "Художник",
+        "uk": "Художник",
+        "he": "צייר"
+      },
+      "description_i18n": {
+        "ru": "Редактор изображений ближе к Photoshop: открывает PNG JPEG WebP GIF BMP SVG AVIF и другие, слои, кисти, аэрограф, заливка, пипетка, фигуры, текст, фильтры, сохраняет PNG JPEG WebP куда укажешь.",
+        "uk": "Редактор зображень ближче до Photoshop: відкриває PNG JPEG WebP GIF BMP SVG AVIF та інші, шари, пензлі, аерограф, заливка, піпетка, фігури, текст, фільтри, зберігає PNG JPEG WebP куди вкажеш.",
+        "he": "עורך תמונות קרוב ל-Photoshop: פותח PNG JPEG WebP GIF BMP SVG AVIF ועוד, שכבות, מברשות, איירבראש, מילוי, טפטפת, צורות, טקסט, פילטרים, שומר PNG JPEG WebP לאן שתבחר."
+      },
+      "file": "modhub.paint.plugin.json",
+      "updated": "2026-12-23",
       "signed": true
     },
     {
       "id": "modhub.profile",
       "name": "Profile",
-      "version": "0.5.0",
-      "description": "Environment profile and core settings: export/import the plugin set as JSON, and manage plugin permissions and quarantine. Without this plugin core settings cannot be changed.",
+      "version": "0.6.5",
+      "description": "Your profile and core settings. Export the plugin set, theme and language. Choose which program data travels too. Saved games are remembered.",
       "icon": "👤",
       "category": "programs",
+      "services": [
+        "profile"
+      ],
+      "theme": true,
+      "creates": [],
       "file": "modhub.profile.plugin.json",
-      "updated": "2026-12-22",
+      "updated": "2026-12-23",
       "signed": true
     },
     {
       "id": "modhub.stronghold",
       "name": "Neiu Stronghold",
-      "version": "0.1.0",
-      "description": "Стратегия в духе Heroes и «Цивилизации»: открывать карту, добывать ресурсы, строить замок и город.",
+      "version": "0.3.1",
+      "description": "A simple strategy game. Explore the map. Gather resources. Build a castle and a town. Save games by name and load them later.",
       "icon": "🏰",
       "category": "games",
+      "services": [
+        "game"
+      ],
+      "theme": false,
+      "creates": [],
       "name_i18n": {
         "en": "Neiu Stronghold",
         "he": "ניו סטרונגהולד"
       },
       "description_i18n": {
-        "en": "A strategy in the spirit of Heroes and Civilization: explore the map, gather resources, build a castle and a town.",
+        "en": "A simple strategy game. Explore the map. Gather resources. Build a castle and a town.",
         "he": "אסטרטגיה ברוח Heroes ו-Civilization: לחקור מפה, לאסוף משאבים, לבנות טירה ועיר."
       },
       "file": "modhub.stronghold.plugin.json",
-      "updated": "2026-12-22",
+      "updated": "2026-12-23",
       "signed": true
     },
     {
       "id": "modhub.tabs",
       "name": "Tabs",
-      "version": "0.3.0",
+      "version": "0.3.3",
       "description": "Plugin windows as tabs and the home icon: moving between the white canvas and plugin pages.",
       "icon": "🗂️",
       "category": "programs",
+      "services": [
+        "tabs"
+      ],
+      "theme": true,
+      "creates": [],
       "file": "modhub.tabs.plugin.json",
-      "updated": "2026-12-22",
+      "updated": "2026-12-23",
+      "signed": true
+    },
+    {
+      "id": "modhub.translator",
+      "name": "Translator",
+      "version": "0.1.3",
+      "description": "Translate Modhub. Pick a language. Switch fast. One button back to English.",
+      "icon": "🌐",
+      "category": "programs",
+      "services": [
+        "translator"
+      ],
+      "theme": true,
+      "creates": [],
+      "file": "modhub.translator.plugin.json",
+      "updated": "2026-12-23",
       "signed": true
     }
   ]

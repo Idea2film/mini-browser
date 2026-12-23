@@ -1,6 +1,6 @@
 {
-  "productName": "ModHub",
-  "version": "0.5.0",
+  "productName": "Modhub",
+  "version": "0.6.0",
   "identifier": "com.modhub.app",
   "build": {
     "frontendDist": "../src"
@@ -10,12 +10,13 @@
     "windows": [
       {
         "label": "main",
-        "title": "ModHub",
+        "title": "Modhub",
         "width": 1200,
         "height": 800,
         "resizable": true,
         "decorations": false,
-        "transparent": false
+        "transparent": false,
+        "fullscreen": true
       }
     ],
     "security": {
@@ -29,8 +30,7 @@
     "active": true,
     "targets": [
       "nsis",
-      "deb",
-      "appimage"
+      "deb"
     ],
     "icon": [
       "icons/32x32.png",
@@ -40,7 +40,7 @@
       "icons/icon.ico"
     ],
     "publisher": "Ilia Panfilov",
-    "shortDescription": "ModHub: белый холст и модули",
+    "shortDescription": "Modhub: белый холст и модули",
     "longDescription": "Минимальное ядро, которое находит, проверяет подпись и устанавливает плагины. Поиск, вкладки, профиль, внешний вид и умная корзина — плагинами."
   }
 }

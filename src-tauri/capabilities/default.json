@@ -8,6 +8,8 @@
   "permissions": [
     "core:default",
     "core:window:allow-close",
-    "dialog:allow-save"
+    "dialog:allow-save",
+    "core:window:allow-set-fullscreen",
+    "core:window:allow-is-fullscreen"
   ]
 }

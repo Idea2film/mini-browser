@@ -10,7 +10,7 @@ export const PERMISSIONS = Object.freeze({
   "device:microphone": "Use the microphone",
   "device:serial": "Work with serial devices (for example a 3D printer)",
   "network:fetch": "Access the network",
-  "network:peer": "Direct connection to another ModHub device (messenger)",
+  "network:peer": "Direct connection to another Modhub device (messenger)",
   "page:open": "Open pages in the plugin window",
   "ui:appearance": "Change the white-canvas theme and layout",
   "windows:manage": "See and switch plugin windows",
@@ -25,46 +25,67 @@ const VERSION_RE = /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 export function validateManifest(manifest) {
   const errors = [];
   if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
-    return ["Паспорт плагина должен быть объектом JSON"];
+    return ["Plugin passport must be a JSON object"];
   }
   if (typeof manifest.id !== "string" || !ID_RE.test(manifest.id)) {
-    errors.push("id: нужны строчные латинские буквы, цифры, точки и дефисы");
+    errors.push("id: lowercase Latin letters, digits, dots and dashes required");
   }
   if (typeof manifest.name !== "string" || !manifest.name.trim()) {
-    errors.push("name: нужно человеческое имя плагина");
+    errors.push("name: a human-readable plugin name is required");
   }
   if (typeof manifest.version !== "string" || !VERSION_RE.test(manifest.version)) {
-    errors.push("version: нужна версия вида 1.0.0");
+    errors.push("version: a version like 1.0.0 is required");
   }
   if (!Array.isArray(manifest.permissions)) {
-    errors.push("permissions: нужен список разрешений");
+    errors.push("permissions: a list of permissions is required");
   } else {
     for (const permission of manifest.permissions) {
-      if (!(permission in PERMISSIONS)) errors.push(`Неизвестное разрешение: ${permission}`);
+      if (!(permission in PERMISSIONS)) errors.push(`Unknown permission: ${permission}`);
     }
     if (new Set(manifest.permissions).size !== manifest.permissions.length) {
-      errors.push("permissions: разрешения не должны повторяться");
+      errors.push("permissions: permissions must not repeat");
     }
   }
   if (manifest.services !== undefined && !Array.isArray(manifest.services)) {
-    errors.push("services: нужен список служб, которые плагин предоставляет другим");
+    errors.push("services: a list of services the plugin provides is required");
   }
   if (manifest.dependsOn !== undefined && !Array.isArray(manifest.dependsOn)) {
-    errors.push("dependsOn: нужен список id плагинов-зависимостей");
+    errors.push("dependsOn: a list of dependency plugin ids is required");
+  }
+  if (manifest.hidden !== undefined && typeof manifest.hidden !== "boolean") {
+    errors.push("hidden: true for a background service with no desktop icon");
+  }
+  if (manifest.theme !== undefined && typeof manifest.theme !== "boolean") {
+    errors.push("theme: true when the plugin uses core theme variables");
+  }
+  if (manifest.creates !== undefined) {
+    if (!Array.isArray(manifest.creates) || manifest.creates.length > 8) {
+      errors.push("creates: a list of up to 8 things this plugin can create");
+    } else {
+      for (const item of manifest.creates) {
+        if (!item || typeof item !== "object" || Array.isArray(item) ||
+            typeof item.service !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(item.service) ||
+            typeof item.label !== "string" || !item.label.trim() || item.label.length > 60 ||
+            (item.icon !== undefined && (typeof item.icon !== "string" || item.icon.length > 16))) {
+          errors.push("creates: each item needs service, label and an optional icon");
+          break;
+        }
+      }
+    }
   }
   return errors;
 }
 
 export function validatePluginPackage(pkg) {
   if (!pkg || typeof pkg !== "object" || Array.isArray(pkg)) {
-    return ["Пакет плагина должен быть объектом JSON"];
+    return ["Plugin package must be a JSON object"];
   }
   const errors = validateManifest(pkg.manifest);
   if (typeof pkg.code === "string" && pkg.code.length > 512 * 1024) {
-    errors.push("code: плагин больше 512 КБ, ядро такой пакет не принимает");
+    errors.push("code: plugin is larger than 512 KB, the core does not accept it");
   }
   if (typeof pkg.code !== "string" || !pkg.code.trim()) {
-    errors.push("code: нужен непустой JavaScript-код плагина");
+    errors.push("code: non-empty plugin JavaScript is required");
   }
   return errors;
 }
@@ -87,6 +108,18 @@ export function normalizePluginPackage(pkg, grantedPermissions) {
       permissions: requested,
       services: Array.isArray(pkg.manifest.services) ? [...pkg.manifest.services] : [],
       dependsOn: Array.isArray(pkg.manifest.dependsOn) ? [...pkg.manifest.dependsOn] : [],
+      // hidden: фоновая служба, а не приложение — без ярлыка на рабочем столе.
+      hidden: pkg.manifest.hidden === true,
+      // theme: плагин оформляется переменными ядра и виден во Внешнем виде.
+      theme: pkg.manifest.theme === true,
+      // creates: что плагин умеет создать новым с рабочего стола.
+      creates: Array.isArray(pkg.manifest.creates)
+        ? pkg.manifest.creates.map((item) => ({
+            service: item.service,
+            label: item.label.trim(),
+            icon: typeof item.icon === "string" && item.icon ? item.icon : "➕",
+          }))
+        : [],
     },
     grantedPermissions: granted,
     code: pkg.code,
@@ -102,9 +135,9 @@ export function normalizeLegacyPlugin(fileName, code) {
   const plugin = normalizePluginPackage({
     manifest: {
       id: `legacy.${id}`,
-      name: base || "Плагин без паспорта",
+      name: base || "Plugin without a passport",
       version: "0.0.0",
-      description: "Старый плагин одним .js файлом, без паспорта",
+      description: "Old single-file .js plugin, no passport",
       permissions: ["page:inject"],
       services: [],
       dependsOn: [],
@@ -128,6 +161,6 @@ export function canInjectIntoPage(plugin) {
 }
 
 export function describePermissions(permissions) {
-  if (!permissions.length) return "Разрешений не просит.";
+  if (!permissions.length) return "Requests no permissions.";
   return permissions.map((permission) => `• ${PERMISSIONS[permission] || permission}`).join("\n");
 }

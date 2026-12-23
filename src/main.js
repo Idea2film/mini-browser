@@ -1,4 +1,4 @@
-// ModHub core 0.02: белый холст.
+// Modhub core 0.02: белый холст.
 // Ядро умеет только находить и присоединять модули: показать установленные
 // плагины иконками, установить новый с проверкой паспорта и подписи.
 // Поиск — базовая функция ядра (особый статус, решение Ильи 22.12.2026):
@@ -10,16 +10,18 @@ import {
   normalizeLegacyPlugin,
   normalizePluginPackage,
 } from "./core/manifest.js";
-import { verifyPluginSignature, verifyUpdateSignature } from "./core/signature.js";
+import { verifyPluginSignature, verifyUpdateSignature, verifyAdminCertificate } from "./core/signature.js";
 import { MODHUB_PUBLIC_KEY } from "./core/trust.js";
-import { LANGUAGES, detectLanguage, pluginDescription, pluginName, setLanguage, setLanguagePack, t } from "./core/i18n.js";
+import { LANGUAGES, detectLanguage, fill, pluginDescription, pluginName, setLanguage, setLanguagePack, t } from "./core/i18n.js";
 
-const { getCurrentWindow } = window.__TAURI__.window;
-const { invoke } = window.__TAURI__.core;
-const appWindow = getCurrentWindow();
 const IS_WEB = !window.__TAURI__;
+const getCurrentWindow = window.__TAURI__?.window?.getCurrentWindow;
+const invoke = window.__TAURI__?.core?.invoke || (async () => { throw new Error("Tauri is not available"); });
+const appWindow = getCurrentWindow ? getCurrentWindow() : null;
 const PLUGINS_KEY = "installed_plugins_v2";
 const LEGACY_PLUGINS_KEY = "installed_plugins";
+const CORE_VERSION = "0.6.0"; // описание версии, на подписи и плагины не влияет
+const CORE_LABEL = "0.06 beta";
 
 window.addEventListener("DOMContentLoaded", () => {
   const canvasPlugins = document.querySelector("#canvas-plugins");
@@ -31,6 +33,8 @@ window.addEventListener("DOMContentLoaded", () => {
   const languageSelect = document.querySelector("#language-select");
   const pluginWindow = document.querySelector("#plugin-window");
   const pluginWindowBody = document.querySelector("#plugin-window-body");
+  const pluginWindows = new Map();
+  let activePluginId = null;
   let lang = detectLanguage();
   for (const item of LANGUAGES) {
     const option = document.createElement("option");
@@ -58,13 +62,15 @@ window.addEventListener("DOMContentLoaded", () => {
     const plugin = {
       manifest: {
         id: `modhub.lang.${code}`, name: `🌐 ${name}`, version: "0.1.0",
-        description: `Language pack: ${name}. Remove it and ModHub returns to native English.`,
-        icon: "🌐", category: "programs", permissions: [], services: ["language"], dependsOn: [],
+        description: fill(t(code, "langPackDesc"), { name }),
+        icon: "🌐", category: "programs", permissions: [], services: ["language"], dependsOn: [], hidden: true,
       },
-      code: `const p=document.createElement("p");p.textContent=${JSON.stringify("Language pack installed. Remove this plugin and ModHub returns to native English.")};p.style.cssText="text-align:center;color:var(--mh-muted)";ModHub.body.appendChild(p);`,
+      code: `const p=document.createElement("p");p.textContent=${JSON.stringify(pack.strings?.langPackInstalled || t("en", "langPackInstalled"))};p.style.cssText="text-align:center;color:var(--mh-muted)";Modhub.body.appendChild(p);`,
       grantedPermissions: [],
     };
-    savePlugins([...getSavedPlugins().filter((item) => !item.manifest.id.startsWith("modhub.lang.")), plugin]);
+    // Несколько языков могут стоять рядом. Активный выбирает
+    // плагин Переводчик. Английский всегда есть. Он родной.
+    savePlugins([...getSavedPlugins().filter((item) => item.manifest.id !== plugin.manifest.id), plugin]);
     localStorage.setItem("modhub_lang_pack", JSON.stringify(pack));
     setLanguagePack(pack);
   }
@@ -78,31 +84,325 @@ window.addEventListener("DOMContentLoaded", () => {
     renderPlugins();
     if (!installSheet.classList.contains("hidden")) renderCatalog();
   }
-  function applyTheme(theme) {
-    if (!theme) return;
+
+  // Правило хранилища: до 1 МБ — localStorage, больше — IndexedDB.
+  // Маленькое читается мгновенно. Большое не забивает маленькую полку.
+  const BIG_LIMIT = 1024 * 1024;
+  function idb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open("modhub", 1);
+      req.onupgradeneeded = () => req.result.createObjectStore("kv");
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function idbGet(key) {
+    const db = await idb();
+    return new Promise((resolve) => {
+      const req = db.transaction("kv").objectStore("kv").get(key);
+      req.onsuccess = () => resolve(req.result ?? null);
+      req.onerror = () => resolve(null);
+    });
+  }
+  async function idbSet(key, value) {
+    const db = await idb();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction("kv", "readwrite");
+      tx.objectStore("kv").put(value, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => reject(tx.error);
+    });
+  }
+  async function idbDelete(key) {
+    const db = await idb();
+    return new Promise((resolve) => {
+      const tx = db.transaction("kv", "readwrite");
+      tx.objectStore("kv").delete(key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+    });
+  }
+  function journal(action, detail) {
+    try {
+      const log = readJsonSetting("modhub_journal") || [];
+      log.push({ at: new Date().toISOString(), action, detail: String(detail || "") });
+      localStorage.setItem("modhub_journal", JSON.stringify(log.slice(-300)));
+    } catch { /* журнал не должен ломать работу */ }
+  }
+  // Шрифты пользователя: ядро хранит, подключает через FontFace и
+  // отдаёт плагинам через Modhub.fonts(). Никаких внешних CDN.
+  function cleanFontName(name) {
+    return String(name || "").replace(/[^\p{L}\p{N} _-]/gu, "").trim().slice(0, 60);
+  }
+  function validFontDataUrl(value) {
+    return typeof value === "string" && value.length <= 4500000 &&
+      /^data:(font\/[a-z0-9.+-]+|application\/(octet-stream|x-font-[a-z]+|font-[a-z]+));base64,[a-z0-9+/=]+$/i.test(value);
+  }
+  async function readFonts() {
+    const raw = localStorage.getItem("modhub_fonts");
+    try {
+      const list = JSON.parse(raw === "__idb__" ? (await idbGet("modhub_fonts")) ?? "[]" : raw || "[]");
+      return Array.isArray(list) ? list.filter((f) => f && cleanFontName(f.name) && validFontDataUrl(f.dataUrl)) : [];
+    } catch { return []; }
+  }
+  async function writeFonts(fonts) {
+    const text = JSON.stringify(fonts);
+    if (text.length > BIG_LIMIT) {
+      await idbSet("modhub_fonts", text);
+      localStorage.setItem("modhub_fonts", "__idb__");
+    } else {
+      localStorage.setItem("modhub_fonts", text);
+      idbDelete("modhub_fonts").catch(() => {});
+    }
+  }
+  const loadedCoreFonts = new Map();
+  let cachedFonts = [];
+  async function loadCoreFonts() {
+    const fonts = await readFonts();
+    cachedFonts = fonts;
+    for (const font of fonts) {
+      if (loadedCoreFonts.get(font.name) === font.dataUrl.length) continue;
+      try {
+        const face = new FontFace(font.name, `url(${font.dataUrl})`);
+        await face.load();
+        document.fonts.add(face);
+        loadedCoreFonts.set(font.name, font.dataUrl.length);
+      } catch { /* битый шрифт просто не применится */ }
+    }
+    broadcastTheme();
+    return fonts;
+  }
+  // Тема оформления — общее правило ядра, а не дело каждого плагина.
+  // Одно оформление для всех, точечно для рабочего стола и точечно
+  // для плагина: заводская тема < All < Desktop / конкретный плагин.
+  // Плагин только использует var(--mh-*), значения задаёт Внешний вид.
+  const THEME_DEFAULTS = Object.freeze({
+    bg: "#ffffff", card: "#ffffff", text: "#222222", muted: "#666666",
+    border: "#e3e3e3", accent: "#1565c0", fontName: null, fontSize: 13,
+  });
+  const THEME_COLOR_KEYS = ["bg", "card", "text", "muted", "border", "accent"];
+  function cleanThemePartial(input, allowBgImage = false) {
+    const clean = {};
+    if (!input || typeof input !== "object" || Array.isArray(input)) return clean;
+    for (const key of THEME_COLOR_KEYS) {
+      if (typeof input[key] === "string" && /^#[0-9a-f]{6}$/i.test(input[key])) clean[key] = input[key].toLowerCase();
+    }
+    const fontName = cleanFontName(input.fontName || (typeof input.fontFamily === "string" && !input.fontFamily.includes(",") ? input.fontFamily : ""));
+    if (fontName) clean.fontName = fontName;
+    if (Number.isInteger(input.fontSize) && input.fontSize >= 10 && input.fontSize <= 28) clean.fontSize = input.fontSize;
+    if (allowBgImage && typeof input.bgImage === "string" && input.bgImage.length <= 2800000 &&
+        /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(input.bgImage)) {
+      clean.bgImage = input.bgImage;
+    }
+    return clean;
+  }
+  function cleanThemePatch(input, allowBgImage = false) {
+    const clean = cleanThemePartial(input, allowBgImage);
+    if (input && typeof input === "object" && !Array.isArray(input)) {
+      for (const key of [...THEME_COLOR_KEYS, "fontName", "fontSize", ...(allowBgImage ? ["bgImage"] : [])]) {
+        if (input[key] === null) clean[key] = null;
+      }
+    }
+    return clean;
+  }
+  function cleanThemeSettings(input) {
+    const settings = { global: {}, desktop: {}, plugins: {} };
+    if (!input || typeof input !== "object" || Array.isArray(input)) return settings;
+    const structured = ["global", "desktop", "plugins"].some((key) => key in input);
+    if (!structured) {
+      // Старая плоская тема: цвета были общими, картинка — рабочего стола.
+      settings.global = cleanThemePartial(input);
+      settings.desktop = cleanThemePartial({ bgImage: input.bgImage }, true);
+      return settings;
+    }
+    settings.global = cleanThemePartial(input.global);
+    settings.desktop = cleanThemePartial(input.desktop, true);
+    if (input.plugins && typeof input.plugins === "object" && !Array.isArray(input.plugins)) {
+      for (const [id, value] of Object.entries(input.plugins).slice(0, 100)) {
+        if (/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(id)) settings.plugins[id] = cleanThemePartial(value);
+      }
+    }
+    return settings;
+  }
+  function readThemeSettings() {
+    const raw = readJsonSetting("modhub_theme");
+    const settings = cleanThemeSettings(raw);
+    const structured = raw && typeof raw === "object" && ["global", "desktop", "plugins"].some((key) => key in raw);
+    if (!structured) {
+      // Миграция старого шрифта рабочего стола в точечную тему Desktop.
+      const desktopFont = readJsonSetting("modhub_desktop_font");
+      const name = cleanFontName(desktopFont?.name);
+      if (name) settings.desktop.fontName = name;
+    }
+    return settings;
+  }
+  function themeOnAccent(accent) {
+    const rgb = [1, 3, 5].map((at) => parseInt(accent.slice(at, at + 2), 16) / 255)
+      .map((value) => value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+    const luminance = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    return luminance > 0.45 ? "#111111" : "#ffffff";
+  }
+  function effectiveTheme(target = "all", settings = readThemeSettings()) {
+    const override = target === "desktop" ? settings.desktop
+      : target && target !== "all" ? (settings.plugins[target] || {})
+      : {};
+    const theme = { ...THEME_DEFAULTS, ...settings.global, ...override };
+    if (target === "desktop" && theme.fontSize === THEME_DEFAULTS.fontSize &&
+        !settings.global.fontSize && !settings.desktop.fontSize) {
+      const layout = readJsonSetting("modhub_layout") || {};
+      if (Number.isInteger(layout.fontSize)) theme.fontSize = layout.fontSize;
+    }
+    theme.target = target || "all";
+    theme.fontFamily = theme.fontName
+      ? `"${theme.fontName}", system-ui, -apple-system, sans-serif`
+      : "system-ui, -apple-system, sans-serif";
+    theme.onAccent = themeOnAccent(theme.accent);
+    if (target !== "desktop") delete theme.bgImage;
+    return theme;
+  }
+  function themeForPlugin(plugin) {
+    const theme = effectiveTheme(plugin.manifest.id);
+    const font = theme.fontName ? cachedFonts.find((item) => item.name === theme.fontName) : null;
+    if (font) theme.fontFace = { name: font.name, dataUrl: font.dataUrl };
+    return theme;
+  }
+  function applyThemeSettings(settings = readThemeSettings()) {
+    const theme = effectiveTheme("desktop", settings);
     const root = document.documentElement.style;
-    if (theme.bg) root.setProperty("--mh-bg", theme.bg);
-    if (theme.card) root.setProperty("--mh-card", theme.card);
-    if (theme.text) root.setProperty("--mh-text", theme.text);
-    if (theme.muted) root.setProperty("--mh-muted", theme.muted);
-    if (theme.border) root.setProperty("--mh-border", theme.border);
-    if (theme.accent) root.setProperty("--mh-accent", theme.accent);
+    root.setProperty("--mh-bg", theme.bg);
+    root.setProperty("--mh-card", theme.card);
+    root.setProperty("--mh-text", theme.text);
+    root.setProperty("--mh-muted", theme.muted);
+    root.setProperty("--mh-border", theme.border);
+    root.setProperty("--mh-accent", theme.accent);
+    root.setProperty("--mh-on-accent", theme.onAccent);
+    root.setProperty("--mh-font-family", theme.fontFamily);
+    root.setProperty("--mh-font-size", `${theme.fontSize}px`);
     const canvas = document.querySelector("#canvas");
     if (canvas) {
       canvas.style.backgroundImage = theme.bgImage ? `url("${theme.bgImage}")` : "";
       canvas.style.backgroundSize = theme.bgImage ? "cover" : "";
       canvas.style.backgroundPosition = theme.bgImage ? "center" : "";
     }
+    return theme;
   }
-  try { applyTheme(JSON.parse(localStorage.getItem("modhub_theme") || "null")); } catch { /* тема по умолчанию */ }
+  function broadcastTheme() {
+    for (const win of pluginWindows.values()) {
+      win.frame?.contentWindow?.postMessage(
+        { type: "modhub-theme", theme: themeForPlugin(win.plugin) }, "*");
+    }
+  }
+  function themeSettingsPayload(settings = readThemeSettings()) {
+    const targets = getSavedPlugins()
+      .filter((item) => item.manifest.theme === true)
+      .map((item) => ({
+        id: item.manifest.id,
+        name: pluginName(lang, item.manifest),
+        icon: item.manifest.icon || "🧩",
+      }));
+    const plugins = {};
+    for (const target of targets) plugins[target.id] = effectiveTheme(target.id, settings);
+    return {
+      defaults: { ...THEME_DEFAULTS },
+      settings,
+      targets,
+      effective: {
+        all: effectiveTheme("all", settings),
+        desktop: effectiveTheme("desktop", settings),
+        plugins,
+      },
+    };
+  }
+  function saveThemeSettings(input) {
+    const settings = cleanThemeSettings(input);
+    localStorage.setItem("modhub_theme", JSON.stringify(settings));
+    // Старые поля шрифта рабочего стола держим в согласии с темой Desktop:
+    // экспорт и прежние версии Внешнего вида видят то же самое.
+    if (settings.desktop.fontName) {
+      localStorage.setItem("modhub_desktop_font", JSON.stringify({ name: settings.desktop.fontName }));
+    } else {
+      localStorage.removeItem("modhub_desktop_font");
+    }
+    if (settings.desktop.fontSize) {
+      const layout = { ...(readJsonSetting("modhub_layout") || {}), fontSize: settings.desktop.fontSize };
+      localStorage.setItem("modhub_layout", JSON.stringify(layout));
+    }
+    applyThemeSettings(settings);
+    broadcastTheme();
+    return themeSettingsPayload(settings);
+  }
+  function updateThemeSettings(target, patch) {
+    const settings = readThemeSettings();
+    const key = target === "all" ? "global" : target === "desktop" ? "desktop" : null;
+    if (!key && !/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(String(target || ""))) {
+      throw new Error("Unknown theme target");
+    }
+    const clean = cleanThemePatch(patch, target === "desktop");
+    const current = key ? settings[key] : (settings.plugins[target] || {});
+    for (const [name, value] of Object.entries(clean)) {
+      if (value === null) delete current[name];
+      else current[name] = value;
+    }
+    if (key) settings[key] = current;
+    else settings.plugins[target] = current;
+    return saveThemeSettings(settings);
+  }
+  function resetThemeSettings(target) {
+    const settings = readThemeSettings();
+    if (target === "factory") {
+      localStorage.removeItem("modhub_theme");
+      localStorage.removeItem("modhub_desktop_font");
+      const layout = { ...(readJsonSetting("modhub_layout") || {}), fontSize: THEME_DEFAULTS.fontSize };
+      localStorage.setItem("modhub_layout", JSON.stringify(layout));
+      const empty = { global: {}, desktop: {}, plugins: {} };
+      applyThemeSettings(empty);
+      broadcastTheme();
+      return themeSettingsPayload(empty);
+    }
+    if (target === "all") settings.global = {};
+    else if (target === "desktop") settings.desktop = {};
+    else if (/^[a-z0-9]+(?:[.-][a-z0-9]+)*$/.test(String(target || ""))) delete settings.plugins[target];
+    else throw new Error("Unknown theme target");
+    return saveThemeSettings(settings);
+  }
+  function applyDesktopFont() { applyThemeSettings(); }
+  function applyTheme(theme) {
+    if (theme && typeof theme === "object" && ["global", "desktop", "plugins"].some((key) => key in theme)) {
+      return saveThemeSettings(theme);
+    }
+    // Прежний плоский вызов: цвета — всем, картинка — рабочему столу.
+    const settings = readThemeSettings();
+    settings.global = { ...settings.global, ...cleanThemePartial(theme) };
+    for (const key of THEME_COLOR_KEYS) delete settings.desktop[key];
+    if (theme && "bgImage" in theme) {
+      const desktop = cleanThemePartial({ bgImage: theme.bgImage }, true);
+      if (desktop.bgImage) settings.desktop.bgImage = desktop.bgImage;
+      else delete settings.desktop.bgImage;
+    }
+    return saveThemeSettings(settings);
+  }
+  try { applyThemeSettings(); } catch { /* тема по умолчанию */ }
   function applyLayout(layout) {
     if (!layout) return;
     const root = document.documentElement.style;
     if (layout.iconSize) root.setProperty("--mh-icon-size", `${layout.iconSize}px`);
-    if (layout.fontSize) root.setProperty("--mh-font-size", `${layout.fontSize}px`);
     if (layout.align) root.setProperty("--mh-align", layout.align);
+    applyThemeSettings();
   }
   try { applyLayout(JSON.parse(localStorage.getItem("modhub_layout") || "null")); } catch { /* раскладка по умолчанию */ }
+  function applyPills() {
+    const pills = readJsonSetting("modhub_pills") || {};
+    const map = { plus: "#btn-add-plugin", search: "#btn-search", close: "#btn-close-app" };
+    for (const [key, sel] of Object.entries(map)) {
+      const el = document.querySelector(sel);
+      if (!el || !pills[key]) continue;
+      if (pills[key].icon) el.textContent = pills[key].icon;
+      if (pills[key].color) el.style.background = pills[key].color;
+    }
+  }
+  applyPills();
+  applyDesktopFont();
+  loadCoreFonts().then(() => { applyThemeSettings(); broadcastTheme(); }).catch(() => {});
   function applyLanguage() {
     document.documentElement.lang = lang;
     let dir = "ltr";
@@ -117,68 +417,91 @@ window.addEventListener("DOMContentLoaded", () => {
     btnSearch.title = t(lang, "search");
     btnSearch.setAttribute("aria-label", t(lang, "search"));
     document.querySelector("#search-input").placeholder = t(lang, "searchPlaceholder");
+    document.querySelector("#update-status").textContent = fill(t(lang, "updateCurrent"), { version: CORE_LABEL });
+    for (const [sel, key] of [["#update-close", "close"], ["#search-close", "close"], ["#install-close", "close"], ["#plugin-window-close", "closePluginWindow"], ["#plugin-tabs", "pluginTabs"], ["#plugin-home", "home"], ["#search-home", "home"]]) {
+      const el = document.querySelector(sel);
+      if (el) { el.setAttribute("aria-label", t(lang, key)); if (el.title) el.title = t(lang, key); }
+    }
   }
   languageSelect.addEventListener("change", async () => {
     try { await chooseLanguage(languageSelect.value); }
-    catch (err) { alert("Не удалось установить языковой пакет: " + err.message); languageSelect.value = lang; }
+    catch (err) { alert(fill(t(lang, "couldNotLangPack"), { error: err.message })); languageSelect.value = lang; }
   });
 
-  // Мастер первого запуска из дистрибутива.
+  // Мастер установки: один текст и три кнопки. EN раскрывает 24 флага
+  // сеткой 4×6; без нажатия EN ничего не выпадает. Галочка — установка
+  // в один клик, крест — выйти, ничего не поставив.
   const setupWizard = document.querySelector("#setup-wizard");
   if (!localStorage.getItem("modhub_setup_done")) setupWizard.classList.remove("hidden");
+  const FLAGS = { en:"🇬🇧 ENG", es:"🇪🇸 ESP", zh:"🇨🇳 ZHO", hi:"🇮🇳 HIN", ar:"🇸🇦 ARA", fr:"🇫🇷 FRA", pt:"🇵🇹 POR", ru:"🇷🇺 RUS", ur:"🇵🇰 URD", id:"🇮🇩 IND", de:"🇩🇪 DEU", ja:"🇯🇵 JPN", tr:"🇹🇷 TUR", ko:"🇰🇷 KOR", vi:"🇻🇳 VIE", it:"🇮🇹 ITA", fa:"🇮🇷 FAS", pl:"🇵🇱 POL", uk:"🇺🇦 UKR", nl:"🇳🇱 NLD", th:"🇹🇭 THA", bn:"🇧🇩 BEN", he:"🇮🇱 HEB", sw:"🇰🇪 SWA", ms:"🇲🇾 MSA" };
+  const OS_NAME = IS_WEB ? "Web" : navigator.userAgent.includes("Windows") ? "Windows" : navigator.userAgent.includes("Android") ? "Android" : "Linux";
+  function renderWizardTitle() {
+    document.querySelector("#wizard-title").textContent = `${t(lang, "wizardTitle")} 0.06 beta · ${OS_NAME}`;
+    document.querySelector("#wizard-lang-btn").textContent = lang.toUpperCase();
+  }
+  renderWizardTitle();
   const wizardGrid = document.querySelector("#wizard-lang-grid");
-  for (const item of LANGUAGES) {
+  for (const item of LANGUAGES.filter((x) => x.code !== "en")) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.className = "btn-install wizard-lang";
-    btn.textContent = item.name;
+    btn.className = "wizard-lang";
+    btn.textContent = FLAGS[item.code] || item.code.toUpperCase();
+    btn.title = item.name;
     btn.addEventListener("click", async () => {
-      btn.disabled = true;
       try { await chooseLanguage(item.code); } catch { /* пакет не встал — мастер продолжается по-английски */ }
-      document.querySelector("#wizard-language").classList.add("hidden");
-      document.querySelector("#wizard-body").classList.remove("hidden");
+      wizardGrid.classList.add("hidden");
+      renderWizardTitle();
     });
     wizardGrid.appendChild(btn);
   }
+  document.querySelector("#wizard-lang-btn").addEventListener("click", () => wizardGrid.classList.toggle("hidden"));
   document.querySelector("#wizard-finish").addEventListener("click", () => {
     localStorage.setItem("modhub_setup_done", "1");
     setupWizard.classList.add("hidden");
   });
-
-  // Ручное обновление ядра: проверка только по кнопке, манифест подписан
-  // ключом ModHub, скачивание — только после подтверждения пользователя.
-  const CORE_VERSION = "0.5.0";
+  // Полный экран: F11 как в вебе, Esc выходит. Белый холст — весь экран.
+  async function toggleFullscreen() {
+    try {
+      if (!IS_WEB && appWindow) {
+        await appWindow.setFullscreen(!(await appWindow.isFullscreen()));
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch { /* полный экран недоступен — окно остаётся как есть */ }
+  }
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "F11") { event.preventDefault(); toggleFullscreen(); }
+    if (event.key === "Escape" && !IS_WEB && appWindow) {
+      appWindow.isFullscreen().then((full) => { if (full) appWindow.setFullscreen(false); }).catch(() => {});
+    }
+  });
+  // Строка ядра в каталоге установки: имя, версия, проверка обновления.
   const updateSheet = document.querySelector("#update-sheet");
-  const updateStatus = document.querySelector("#update-status");
   const updateUrl = document.querySelector("#update-url");
+  const updateStatus = document.querySelector("#update-status");
   const downloadUpdate = document.querySelector("#btn-download-update");
   let pendingDownloadUrl = null;
-  updateUrl.value = localStorage.getItem("modhub_update_url") || "";
-  // Ядро — над всем списком модулей: обновляется так же, как плагины.
-  // В веб-версии на этой строке — выбор, для какой ОС скачать приложение.
   function renderCoreRow() {
     const row = document.querySelector("#core-row");
-    row.textContent = "";
-    const icon = document.createElement("div"); icon.className = "catalog-icon"; icon.textContent = "🌰";
-    const main = document.createElement("div"); main.className = "catalog-main";
-    const title = document.createElement("div"); title.className = "catalog-title"; title.textContent = "ModHub";
-    const desc = document.createElement("div"); desc.className = "catalog-desc"; desc.textContent = t(lang, "coreDesc");
-    const meta = document.createElement("div"); meta.className = "catalog-meta"; meta.textContent = `v${CORE_VERSION} beta · ✅`;
-    main.append(title, desc, meta);
-    const actions = document.createElement("div"); actions.className = "catalog-actions";
-    if (IS_WEB) {
-      const base = "https://github.com/Idea2film/mini-browser/releases/download/v0.5.0/";
-      for (const [label, file] of [["Windows", "ModHub_0.5.0_x64-setup.exe"], ["Android", "ModHub-0.5.0.apk"], ["Linux", "ModHub_0.5.0_amd64.deb"]]) {
-        const a = document.createElement("a");
-        a.className = "btn-install"; a.textContent = label; a.href = base + file;
-        actions.appendChild(a);
-      }
-    } else {
-      const btn = document.createElement("button");
-      btn.type = "button"; btn.className = "btn-install"; btn.textContent = t(lang, "checkUpdate");
-      btn.addEventListener("click", () => updateSheet.classList.remove("hidden"));
-      actions.appendChild(btn);
-    }
+    if (!row) return;
+    row.innerHTML = "";
+    const icon = document.createElement("div");
+    icon.className = "catalog-icon"; icon.textContent = "🌰";
+    const main = document.createElement("div");
+    main.className = "catalog-main";
+    const title = document.createElement("strong");
+    title.textContent = "Modhub " + CORE_LABEL;
+    const desc = document.createElement("p");
+    desc.textContent = t(lang, "updateCurrent") ? fill(t(lang, "updateCurrent"), { version: CORE_LABEL }) : CORE_LABEL;
+    main.append(title, desc);
+    const actions = document.createElement("div");
+    actions.className = "catalog-actions";
+    const btn = document.createElement("button");
+    btn.type = "button"; btn.className = "btn-install"; btn.textContent = t(lang, "checkUpdate");
+    btn.addEventListener("click", () => updateSheet.classList.remove("hidden"));
+    actions.appendChild(btn);
     row.append(icon, main, actions);
   }
   document.querySelector("#update-close").addEventListener("click", () => updateSheet.classList.add("hidden"));
@@ -186,30 +509,30 @@ window.addEventListener("DOMContentLoaded", () => {
     const url = updateUrl.value.trim();
     downloadUpdate.classList.add("hidden");
     pendingDownloadUrl = null;
-    if (!url) { updateStatus.textContent = "Укажи адрес манифеста обновления. Тихих проверок ядро не делает."; return; }
+    if (!url) { updateStatus.textContent = t(lang, "updateEnterAddress"); return; }
     localStorage.setItem("modhub_update_url", url);
-    updateStatus.textContent = "Проверяю подписанный манифест…";
+    updateStatus.textContent = t(lang, "updateChecking");
     try {
       const response = await fetch(url, { cache: "no-store" });
-      if (!response.ok) throw new Error("сервер ответил " + response.status);
+      if (!response.ok) throw new Error("server answered " + response.status);
       const update = await response.json();
       const signature = await verifyUpdateSignature(update, MODHUB_PUBLIC_KEY);
-      if (signature !== "signed") throw new Error("подпись манифеста не сходится, обновление отклонено");
+      if (signature !== "signed") throw new Error("manifest signature does not match, update rejected");
       const newer = String(update.version).localeCompare(CORE_VERSION, undefined, { numeric: true }) > 0;
-      if (!newer) { updateStatus.textContent = `У тебя актуальное ядро ${CORE_VERSION}. Манифест подписан ✅`; return; }
+      if (!newer) { updateStatus.textContent = fill(t(lang, "updateUpToDate"), { version: CORE_LABEL }); return; }
       const platform = navigator.userAgent.includes("Windows") ? "windows" : navigator.userAgent.includes("Android") ? "android" : "linux";
       pendingDownloadUrl = update.downloads?.[platform] || null;
-      updateStatus.textContent = `Доступно ядро ${update.version}. ${update.notes || ""} Подпись ✅. Скачивание начнётся только по твоей кнопке.`;
+      updateStatus.textContent = fill(t(lang, "updateAvailable"), { version: update.version, notes: update.notes || "" });
       if (pendingDownloadUrl) downloadUpdate.classList.remove("hidden");
     } catch (err) {
-      updateStatus.textContent = "Не удалось проверить обновление: " + err.message;
+      updateStatus.textContent = fill(t(lang, "updateFailed"), { error: err.message });
     }
   });
   downloadUpdate.addEventListener("click", () => {
     if (pendingDownloadUrl) window.open(pendingDownloadUrl, "_blank");
   });
 
-  document.getElementById("btn-close-app").addEventListener("click", async () => { try { await appWindow.close(); } catch (err) { alert("Не удалось закрыть ModHub: " + err); } });
+  document.getElementById("btn-close-app").addEventListener("click", async () => { try { if (appWindow) await appWindow.close(); else window.close(); } catch (err) { alert(fill(t(lang, "couldNotClose"), { error: err })); } });
 
   // Поиск ядра: таблетка 🔎 на холсте, панель поверх, страница — напрямую
   // из ядра тем же путём, что openPage у плагинов, но без песочницы и подписи.
@@ -323,12 +646,18 @@ window.addEventListener("DOMContentLoaded", () => {
       if (key.startsWith(`plugin:${pluginId}:`)) localStorage.removeItem(key);
     }
     if (pluginId === "modhub.appearance") {
-      localStorage.removeItem("modhub_theme");
       localStorage.removeItem("modhub_layout");
+      localStorage.removeItem("modhub_fonts");
+      cachedFonts = [];
+      idbDelete("modhub_fonts").catch(() => {});
       const root = document.documentElement.style;
-      applyTheme({});
-      for (const name of ["--mh-bg","--mh-card","--mh-text","--mh-muted","--mh-border","--mh-accent","--mh-icon-size","--mh-font-size","--mh-align"]) {
-        root.removeProperty(name);
+      for (const name of ["--mh-icon-size", "--mh-align"]) root.removeProperty(name);
+      resetThemeSettings("factory");
+    } else {
+      const settings = readThemeSettings();
+      if (settings.plugins[pluginId]) {
+        delete settings.plugins[pluginId];
+        saveThemeSettings(settings);
       }
     }
     if (pluginWindows.has(pluginId)) closePluginTab(pluginId);
@@ -340,9 +669,6 @@ window.addEventListener("DOMContentLoaded", () => {
 
   // Окна плагинов вкладками: каждое окно живёт своим состоянием,
   // переключение только показывает и прячет, работу не завершает.
-  const pluginWindows = new Map();
-  let activePluginId = null;
-
   function persistOpenWindows() {
     try {
       localStorage.setItem("modhub_open_windows", JSON.stringify({
@@ -367,16 +693,27 @@ window.addEventListener("DOMContentLoaded", () => {
   function renderPluginTabs() {
     const tabsEl = document.querySelector("#plugin-tabs");
     tabsEl.innerHTML = "";
+    const desk = document.createElement("button");
+    desk.type = "button"; desk.className = "plugin-tab";
+    desk.innerHTML = "🏠<span class=\"tab-name\">" + t(lang, "desktop") + "</span>";
+    desk.onclick = async () => {
+      await invoke("switch_tab_webview", { activeLabel: "__none__" }).catch(() => {});
+      pluginWindow.classList.add("hidden");
+      pluginWindow.classList.remove("tabs-open");
+      persistOpenWindows();
+    };
+    tabsEl.appendChild(desk);
     for (const [id, win] of pluginWindows) {
       const tab = document.createElement("button");
       tab.type = "button";
       tab.className = "plugin-tab" + (id === activePluginId ? " active" : "");
       const label = document.createElement("span");
-      label.textContent = `${win.plugin.manifest.icon || "🧩"} ${pluginName(lang, win.plugin.manifest)}`;
+      const customIcon = (readJsonSetting("modhub_icons") || {})[id];
+      label.innerHTML = (customIcon || win.plugin.manifest.icon || "🧩") + "<span class=\"tab-name\">" + pluginName(lang, win.plugin.manifest) + "</span>";
       const close = document.createElement("span");
       close.className = "plugin-tab-close";
       close.textContent = "×";
-      close.title = "Закрыть вкладку";
+      close.title = t(lang, "closeTab");
       close.onclick = (event) => { event.stopPropagation(); closePluginTab(id); };
       tab.append(label, close);
       tab.onclick = () => showPluginWindow(id);
@@ -400,10 +737,17 @@ window.addEventListener("DOMContentLoaded", () => {
     else { renderPluginTabs(); persistOpenWindows(); }
   }
 
+  // Визуальная бесшовность: приложение во весь экран, связь с ядром
+  // только через домик. Нажал домик — строка вкладок: первая рабочий
+  // стол, дальше открытые приложения. Ещё раз — снова весь экран.
+  document.querySelector("#plugin-home-float").addEventListener("click", () => {
+    pluginWindow.classList.toggle("tabs-open");
+    renderPluginTabs();
+  });
   document.querySelector("#plugin-home").addEventListener("click", async () => {
-    // Домик: на белый холст, вкладки и страницы плагинов продолжают жить.
     await invoke("switch_tab_webview", { activeLabel: "__none__" }).catch(() => {});
     pluginWindow.classList.add("hidden");
+    pluginWindow.classList.remove("tabs-open");
     persistOpenWindows();
   });
   document.querySelector("#plugin-window-close").addEventListener("click", () => {
@@ -446,29 +790,18 @@ window.addEventListener("DOMContentLoaded", () => {
     if (plugin.signed) return true;
     return !DANGEROUS_PERMISSIONS.has(permission);
   }
-  function cleanTheme(theme) {
-    const clean = {};
-    for (const key of ["bg", "card", "text", "muted", "border", "accent"]) {
-      if (typeof theme?.[key] === "string" && /^#[0-9a-f]{6}$/i.test(theme[key])) clean[key] = theme[key];
-    }
-    // Фоновое изображение рабочего стола: только картинка data-URL, до ~2 МБ.
-    if (typeof theme?.bgImage === "string" && theme.bgImage.length <= 2800000 &&
-        /^data:image\/(png|jpeg|webp|gif);base64,[a-z0-9+/=]+$/i.test(theme.bgImage)) {
-      clean.bgImage = theme.bgImage;
-    }
-    return clean;
-  }
   function cleanLayout(layout) {
     const clean = {};
     if (["flex-start", "center", "flex-end"].includes(layout?.align)) clean.align = layout.align;
     if ([84, 104, 128].includes(layout?.iconSize)) clean.iconSize = layout.iconSize;
-    if ([12, 13, 15, 17].includes(layout?.fontSize)) clean.fontSize = layout.fontSize;
+    if (Number.isInteger(layout?.fontSize) && layout.fontSize >= 10 && layout.fontSize <= 28) clean.fontSize = layout.fontSize;
     return clean;
   }
   function readJsonSetting(key) {
     try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; }
   }
 
+  const intentRequests = new Map();
   async function handlePluginCall(win, method, args) {
     const plugin = win.plugin;
     const need = (permission) => {
@@ -478,21 +811,34 @@ window.addEventListener("DOMContentLoaded", () => {
       case "storage.get": {
         need("storage:own");
         const key = String(args[0] || "").slice(0, 80);
-        try { return JSON.parse(localStorage.getItem(`plugin:${plugin.manifest.id}:${key}`) ?? "null") ?? args[1] ?? null; }
+        const fullKey = `plugin:${plugin.manifest.id}:${key}`;
+        const marker = localStorage.getItem(fullKey);
+        if (marker === "__idb__") {
+          const big = await idbGet(fullKey).catch(() => null);
+          try { return JSON.parse(big ?? "null") ?? args[1] ?? null; } catch { return args[1] ?? null; }
+        }
+        try { return JSON.parse(marker ?? "null") ?? args[1] ?? null; }
         catch { return args[1] ?? null; }
       }
       case "storage.set": {
         need("storage:own");
         const key = String(args[0] || "").slice(0, 80);
+        const fullKey = `plugin:${plugin.manifest.id}:${key}`;
         const value = JSON.stringify(args[1] ?? null);
-        if (value.length > 256 * 1024) throw new Error("Данные плагина больше 256 КБ");
-        localStorage.setItem(`plugin:${plugin.manifest.id}:${key}`, value);
+        if (value.length > 4 * 1024 * 1024) throw new Error("Plugin data is larger than 4 MB");
+        if (value.length > BIG_LIMIT) {
+          await idbSet(fullKey, value);
+          localStorage.setItem(fullKey, "__idb__");
+        } else {
+          localStorage.setItem(fullKey, value);
+          idbDelete(fullKey).catch(() => {});
+        }
         return true;
       }
       case "openPage": {
         need("page:open");
         const url = new URL(String(args[0] || ""));
-        if (!["http:", "https:"].includes(url.protocol)) throw new Error("Можно открывать только http и https страницы");
+        if (!["http:", "https:"].includes(url.protocol)) throw new Error("Only http and https pages can be opened");
         if (win.pageLabel) await invoke("close_tab_webview", { label: win.pageLabel }).catch(() => {});
         win.pageLabel = await invoke("create_tab_webview", { url: url.href, topOffsetPx: 32 + 52 + 74 });
         return true;
@@ -525,55 +871,336 @@ window.addEventListener("DOMContentLoaded", () => {
         setTimeout(() => URL.revokeObjectURL(url), 4000);
         return { saved: true, path: null };
       }
+      case "intent.open": {
+        // Взаимодействие плагинов: один плагин просит открыть данные
+        // в другом по службе из паспорта (services). Ядро находит
+        // установленный плагин с этой службой, открывает его и передаёт
+        // данные; результат возвращается вызывающему при закрытии.
+        const service = String(args[0] || "");
+        const payload = args[1] || {};
+        const target = getSavedPlugins().find((item) => (item.manifest.services || []).includes(service));
+        if (!target) return { opened: false, reason: "no-plugin" };
+        const requestId = "intent-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+        intentRequests.set(requestId, { fromId: plugin.manifest.id, service });
+        openPluginWithIntent(target, service, payload, requestId, plugin.manifest.id);
+        return { opened: true, plugin: target.manifest.id, requestId };
+      }
+      case "language.list": {
+        return getSavedPlugins().filter((i) => i.manifest.id.startsWith("modhub.lang."))
+          .map((i) => ({ code: i.manifest.id.slice(11), name: i.manifest.name }));
+      }
+      case "language.set": {
+        await chooseLanguage(String(args[0] || "en"));
+        return { lang };
+      }
+      case "language.off": {
+        await chooseLanguage("en");
+        return { lang: "en" };
+      }
+      case "intent.services": {
+        const map = {};
+        for (const item of getSavedPlugins()) {
+          for (const svc of item.manifest.services || []) {
+            (map[svc] = map[svc] || []).push({ plugin: item.manifest.id, name: pluginName(lang, item.manifest), icon: item.manifest.icon || "🧩" });
+          }
+        }
+        return map;
+      }
+      case "intent.call": {
+        // Универсальный вызов службы другого плагина через ядро:
+        // плагин не знает, кто исполнитель, знает только службу и метод.
+        const [service, method, data] = args;
+        const target = getSavedPlugins().find((item) => (item.manifest.services || []).includes(service));
+        if (!target) return { ok: false, error: "No plugin provides service: " + service };
+        return { ok: true, plugin: target.manifest.id, service, method, data: data ?? null,
+          note: "Service found. Use intent.open to hand work to it and intent.onResult for the answer." };
+      }
+      case "intent.probe": {
+        const service = String(args[0] || "");
+        const target = getSavedPlugins().find((item) => (item.manifest.services || []).includes(service));
+        if (!target) return { available: false };
+        return { available: true, plugin: target.manifest.id, name: pluginName(lang, target.manifest), icon: target.manifest.icon || "🧩" };
+      }
+      case "intent.result": {
+        const requestId = String(args[0] || "");
+        const req = intentRequests.get(requestId);
+        if (!req) return false;
+        intentRequests.delete(requestId);
+        const fromWin = pluginWindows.get(req.fromId);
+        if (fromWin?.frame?.contentWindow) {
+          fromWin.frame.contentWindow.postMessage({ type: "modhub-intent-result", requestId, payload: args[1] || {} }, "*");
+        }
+        return true;
+      }
+      case "intent.pending": {
+        const key = "modhub_intent_" + plugin.manifest.id;
+        try {
+          const pending = JSON.parse(localStorage.getItem(key) || "null");
+          localStorage.removeItem(key);
+          return pending;
+        } catch { localStorage.removeItem(key); return null; }
+      }
       case "closePage":
         if (win.pageLabel) await invoke("close_tab_webview", { label: win.pageLabel }).catch(() => {});
         win.pageLabel = null;
         return true;
-      case "getTheme": need("ui:appearance"); return readJsonSetting("modhub_theme");
+      case "getTheme":
+        // Прежний плоский вид темы рабочего стола для старых плагинов.
+        need("ui:appearance");
+        return effectiveTheme("desktop");
       case "setTheme": {
         need("ui:appearance");
-        const theme = cleanTheme(args[0]);
-        localStorage.setItem("modhub_theme", JSON.stringify(theme));
-        applyTheme(theme);
-        return theme;
+        applyTheme(args[0]);
+        return effectiveTheme("desktop");
       }
-      case "getLayout": need("ui:appearance"); return readJsonSetting("modhub_layout");
+      case "theme.settings.get":
+        need("ui:appearance");
+        return themeSettingsPayload();
+      case "theme.settings.set":
+        need("ui:appearance");
+        return saveThemeSettings(args[0]);
+      case "theme.update":
+        need("ui:appearance");
+        return updateThemeSettings(String(args[0] || "all"), args[1] || {});
+      case "theme.reset":
+        need("ui:appearance");
+        return resetThemeSettings(String(args[0] || "factory"));
+      case "getIcons": need("ui:appearance"); return readJsonSetting("modhub_icons") || {};
+      case "setIcons": need("ui:appearance"); localStorage.setItem("modhub_icons", JSON.stringify(args[0] || {})); renderPlugins(); renderPluginTabs(); return true;
+      case "getPills": need("ui:appearance"); return readJsonSetting("modhub_pills") || {};
+      case "setPills": need("ui:appearance"); localStorage.setItem("modhub_pills", JSON.stringify(args[0] || {})); applyPills(); return true;
+      case "fonts.list":
+        // Шрифты видны всем плагинам: Блокнот и Paint подключают их у себя.
+        cachedFonts = await readFonts();
+        return cachedFonts;
+      case "fonts.add": {
+        need("ui:appearance");
+        const name = cleanFontName(args[0]);
+        const dataUrl = String(args[1] || "");
+        if (!name) throw new Error("Give the font a name.");
+        if (!validFontDataUrl(dataUrl)) throw new Error("This file is not a font. Use woff2, woff, ttf or otf, up to 3 MB.");
+        const fonts = (await readFonts()).filter((f) => f.name !== name);
+        fonts.push({ name, dataUrl });
+        if (JSON.stringify(fonts).length > 12 * 1024 * 1024) throw new Error("Too many fonts. Delete one first.");
+        await writeFonts(fonts);
+        await loadCoreFonts();
+        journal("font-add", name);
+        return { name, count: fonts.length };
+      }
+      case "fonts.remove": {
+        need("ui:appearance");
+        const name = cleanFontName(args[0]);
+        const fonts = (await readFonts()).filter((f) => f.name !== name);
+        await writeFonts(fonts);
+        loadedCoreFonts.delete(name);
+        cachedFonts = fonts;
+        const settings = readThemeSettings();
+        let themeChanged = false;
+        for (const part of [settings.global, settings.desktop, ...Object.values(settings.plugins)]) {
+          if (part.fontName === name) { delete part.fontName; themeChanged = true; }
+        }
+        if (themeChanged) saveThemeSettings(settings);
+        else broadcastTheme();
+        journal("font-remove", name);
+        return { count: fonts.length };
+      }
+      case "fonts.desktop.get": {
+        const theme = effectiveTheme("desktop");
+        return { name: theme.fontName || null, size: theme.fontSize || 13 };
+      }
+      case "fonts.desktop.set": {
+        need("ui:appearance");
+        const name = args[0] ? cleanFontName(args[0]) : null;
+        if (name && !(await readFonts()).some((f) => f.name === name)) {
+          throw new Error("This font is not installed. Add it first.");
+        }
+        const patch = { fontName: name };
+        if (Number.isInteger(args[1])) patch.fontSize = args[1];
+        updateThemeSettings("desktop", patch);
+        await loadCoreFonts();
+        const theme = effectiveTheme("desktop");
+        return { name: theme.fontName || null, size: theme.fontSize || 13 };
+      }
+      case "getLayout": {
+        need("ui:appearance");
+        return { ...(readJsonSetting("modhub_layout") || {}), fontSize: effectiveTheme("desktop").fontSize };
+      }
       case "setLayout": {
         need("ui:appearance");
-        const next = { ...(readJsonSetting("modhub_layout") || {}), ...cleanLayout(args[0]) };
+        const clean = cleanLayout(args[0]);
+        const next = { ...(readJsonSetting("modhub_layout") || {}), ...clean };
         localStorage.setItem("modhub_layout", JSON.stringify(next));
+        if (clean.fontSize) updateThemeSettings("desktop", { fontSize: clean.fontSize });
         applyLayout(next);
-        return next;
+        return { ...next, fontSize: effectiveTheme("desktop").fontSize };
       }
       case "getProfile": {
         // «Профиль» — пульт хозяина: иначе неподписанный профиль не импортировал бы даже себя.
         if (!(plugin.manifest.id === "modhub.profile" && (plugin.manifest.permissions || []).includes("profile:manage"))) need("profile:manage");
         return {
           format: "modhub/profile", version: 1, exportedAt: new Date().toISOString(), language: lang,
-          theme: readJsonSetting("modhub_theme"), layout: readJsonSetting("modhub_layout"),
+          theme: readThemeSettings(), layout: readJsonSetting("modhub_layout"),
+          fonts: await readFonts(), desktopFont: readJsonSetting("modhub_desktop_font"),
           plugins: getSavedPlugins().map((item) => ({
             id: item.manifest.id, name: item.manifest.name, version: item.manifest.version,
             grantedPermissions: item.grantedPermissions || [],
           })),
         };
       }
+      case "profile.dataList":
+      case "profile.exportData":
+      case "profile.importData": {
+        // Данные плагинов (сохранённые игры, настройки) экспортирует
+        // только плагин Profile и только залогиненный пользователь.
+        if (!(plugin.manifest.id === "modhub.profile" && (plugin.manifest.permissions || []).includes("profile:manage"))) need("profile:manage");
+        const account = readJsonSetting("modhub_account");
+        const session = readJsonSetting("modhub_session");
+        if (!account || !session || session.name !== account.name) {
+          throw new Error("Log in to your profile to export or import plugin data");
+        }
+        const dataOf = async (pluginId) => {
+          const prefix = `plugin:${pluginId}:`;
+          const out = {};
+          for (const key of Object.keys(localStorage)) {
+            if (!key.startsWith(prefix)) continue;
+            const raw = localStorage.getItem(key);
+            try {
+              // Большое лежит на складе IndexedDB, в полке только метка.
+              out[key.slice(prefix.length)] = raw === "__idb__"
+                ? JSON.parse(await idbGet(key) ?? "null")
+                : JSON.parse(raw);
+            } catch { /* битая запись пропускается */ }
+          }
+          return out;
+        };
+        // Настройки самого Modhub едут в экспорте отдельной строкой
+        // с псевдо-id "modhub.core": тема, язык, раскладка, иконки, таблетки.
+        const coreSettings = async () => ({
+          theme: readThemeSettings(),
+          language: lang,
+          layout: readJsonSetting("modhub_layout"),
+          icons: readJsonSetting("modhub_icons"),
+          pills: readJsonSetting("modhub_pills"),
+          fonts: await readFonts(),
+          desktopFont: readJsonSetting("modhub_desktop_font"),
+        });
+        if (method === "profile.dataList") {
+          const settings = await coreSettings();
+          const coreRow = {
+            id: "modhub.core", name: "Modhub settings", icon: "⚙️",
+            services: [],
+            keys: Object.values(settings).filter((v) => v !== null && v !== undefined).length,
+          };
+          const rows = [coreRow];
+          for (const item of getSavedPlugins()) {
+            rows.push({
+              id: item.manifest.id, name: item.manifest.name,
+              icon: item.manifest.icon || "🧩",
+              services: item.manifest.services || [],
+              keys: Object.keys(await dataOf(item.manifest.id)).length,
+            });
+          }
+          return rows;
+        }
+        if (method === "profile.exportData") {
+          const ids = Array.isArray(args[0]) ? args[0].slice(0, 200) : [];
+          const installed = new Set(getSavedPlugins().map((item) => item.manifest.id));
+          const out = {};
+          for (const id of ids) {
+            if (id === "modhub.core") out[id] = { settings: await coreSettings() };
+            else if (typeof id === "string" && installed.has(id)) out[id] = await dataOf(id);
+          }
+          return out;
+        }
+        const data = args[0];
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+          throw new Error("No plugin data in this profile");
+        }
+        const installed = new Set(getSavedPlugins().map((item) => item.manifest.id));
+        const restored = []; const skipped = [];
+        for (const [pluginId, entries] of Object.entries(data).slice(0, 200)) {
+          if (pluginId === "modhub.core" && entries && typeof entries === "object") {
+            const settings = entries.settings && typeof entries.settings === "object" ? entries.settings : {};
+            if (settings.theme && typeof settings.theme === "object") {
+              saveThemeSettings(settings.theme);
+            }
+            if (settings.layout && typeof settings.layout === "object") {
+              const layout = cleanLayout(settings.layout);
+              localStorage.setItem("modhub_layout", JSON.stringify(layout));
+              applyLayout(layout);
+            }
+            if (settings.icons && typeof settings.icons === "object" && !Array.isArray(settings.icons)) {
+              const iconsText = JSON.stringify(settings.icons); if (iconsText.length <= 64 * 1024) localStorage.setItem("modhub_icons", iconsText);
+            }
+            if (settings.pills && typeof settings.pills === "object" && !Array.isArray(settings.pills)) {
+              const pillsText = JSON.stringify(settings.pills); if (pillsText.length <= 64 * 1024) localStorage.setItem("modhub_pills", pillsText);
+              applyPills();
+            }
+            if (Array.isArray(settings.fonts)) {
+              const fonts = settings.fonts.slice(0, 50)
+                .filter((f) => f && cleanFontName(f.name) && validFontDataUrl(f.dataUrl))
+                .map((f) => ({ name: cleanFontName(f.name), dataUrl: f.dataUrl }));
+              if (JSON.stringify(fonts).length <= 12 * 1024 * 1024) await writeFonts(fonts);
+            }
+            if (settings.desktopFont && typeof settings.desktopFont === "object") {
+              const name = cleanFontName(settings.desktopFont.name);
+              updateThemeSettings("desktop", {
+                fontName: name && (await readFonts()).some((f) => f.name === name) ? name : null,
+              });
+            }
+            await loadCoreFonts();
+            applyThemeSettings();
+            renderPlugins();
+            if (typeof settings.language === "string" && LANGUAGES.some((item) => item.code === settings.language)) {
+              try { await chooseLanguage(settings.language); } catch { /* пакет языка недоступен — язык не трогаем */ }
+            }
+            restored.push(pluginId);
+            continue;
+          }
+          if (!installed.has(pluginId) || !entries || typeof entries !== "object") { skipped.push(pluginId); continue; }
+          for (const [key, value] of Object.entries(entries).slice(0, 500)) {
+            const text = JSON.stringify(value ?? null);
+            if (text.length > 4 * 1024 * 1024) continue;
+            const fullKey = `plugin:${pluginId}:${String(key).slice(0, 80)}`;
+            if (text.length > BIG_LIMIT) {
+              await idbSet(fullKey, text).catch(() => {});
+              localStorage.setItem(fullKey, "__idb__");
+            } else {
+              localStorage.setItem(fullKey, text);
+            }
+          }
+          restored.push(pluginId);
+        }
+        return { restored, skipped };
+      }
       case "applyProfile": {
         if (!(plugin.manifest.id === "modhub.profile" && (plugin.manifest.permissions || []).includes("profile:manage"))) need("profile:manage");
         const profile = args[0];
         if (!profile || profile.format !== "modhub/profile" || !Array.isArray(profile.plugins)) {
-          throw new Error("Это не профиль ModHub");
+          throw new Error("This is not a Modhub profile");
         }
         if (["ru", "en", "he"].includes(profile.language)) {
           lang = profile.language; setLanguage(lang); languageSelect.value = lang; applyLanguage();
         }
-        if (profile.theme) {
-          const theme = cleanTheme(profile.theme);
-          localStorage.setItem("modhub_theme", JSON.stringify(theme)); applyTheme(theme);
-        }
+        if (profile.theme) saveThemeSettings(profile.theme);
         if (profile.layout) {
           const layout = cleanLayout(profile.layout);
           localStorage.setItem("modhub_layout", JSON.stringify(layout)); applyLayout(layout);
         }
+        if (Array.isArray(profile.fonts)) {
+          const fonts = profile.fonts.slice(0, 50)
+            .filter((f) => f && cleanFontName(f.name) && validFontDataUrl(f.dataUrl))
+            .map((f) => ({ name: cleanFontName(f.name), dataUrl: f.dataUrl }));
+          if (JSON.stringify(fonts).length <= 12 * 1024 * 1024) await writeFonts(fonts);
+        }
+        if (profile.desktopFont && typeof profile.desktopFont === "object") {
+          const name = cleanFontName(profile.desktopFont.name);
+          updateThemeSettings("desktop", {
+            fontName: name && (await readFonts()).some((f) => f.name === name) ? name : null,
+          });
+        }
+        await loadCoreFonts();
+        applyThemeSettings();
         const installed = new Map(getSavedPlugins().map((item) => [item.manifest.id, item.manifest.version]));
         const listed = profile.plugins.filter((item) => item && typeof item.id === "string").slice(0, 200);
         return {
@@ -589,10 +1216,10 @@ window.addEventListener("DOMContentLoaded", () => {
       case "peer.poll":
       case "peer.close": {
         need("network:peer");
-        // Прямое соединение устройств ModHub держит ядро, а не плагин:
+        // Прямое соединение устройств Modhub держит ядро, а не плагин:
         // плагин в песочнице без сети, ядро — посредник по разрешению паспорта.
         // Знакомство — кодами вручную (любым каналом), дальше трафик идёт
-        // напрямую между устройствами, без сервера ModHub.
+        // напрямую между устройствами, без сервера Modhub.
         if (!win.peer) win.peer = { pc: null, channel: null, inbox: [], state: "closed" };
         const peer = win.peer;
         const encode = (obj) => btoa(unescape(encodeURIComponent(JSON.stringify(obj))));
@@ -626,7 +1253,7 @@ window.addEventListener("DOMContentLoaded", () => {
             }
             peer.audioEl.srcObject = event.streams[0];
             peer.state = "open";
-            peer.inbox.push({ text: "📞 Звонок: собеседник на связи", at: Date.now() });
+            peer.inbox.push({ text: "📞 Call: peer is online", at: Date.now() });
           };
           if (withAudio) {
             need("device:microphone");
@@ -654,12 +1281,12 @@ window.addEventListener("DOMContentLoaded", () => {
           return encode(peer.pc.localDescription);
         }
         if (method === "peer.acceptAnswer") {
-          if (!peer.pc) throw new Error("Сначала создай код приглашения");
+          if (!peer.pc) throw new Error("Create an invite code first");
           await peer.pc.setRemoteDescription(decode(args[0]));
           return true;
         }
         if (method === "peer.send") {
-          if (!peer.channel || peer.channel.readyState !== "open") throw new Error("Соединение ещё не открыто");
+          if (!peer.channel || peer.channel.readyState !== "open") throw new Error("Connection is not open yet");
           peer.channel.send(String(args[0] || "").slice(0, 4000));
           return true;
         }
@@ -696,7 +1323,9 @@ window.addEventListener("DOMContentLoaded", () => {
           const account = readAccount();
           const session = readSession();
           return { exists: Boolean(account), name: account?.name || null,
-            loggedIn: Boolean(account && session && session.name === account.name) };
+            loggedIn: Boolean(account && session && session.name === account.name),
+            role: account && session && session.name === account.name
+              ? (account.adminCert ? "admin" : "user") : "guest" };
         }
         if (method === "account.create") {
           if (readAccount()) throw new Error("A profile already exists on this device");
@@ -706,7 +1335,13 @@ window.addEventListener("DOMContentLoaded", () => {
           if (password.length < 6) throw new Error("Password must be at least 6 characters");
           const salt = crypto.getRandomValues(new Uint8Array(16));
           const hash = await hashPassword(password, salt);
-          localStorage.setItem("modhub_account", JSON.stringify({ name, salt: b64(salt), hash }));
+          // Ключ профиля: к нему привязывается сертификат админа.
+          const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+          const pubRaw = await crypto.subtle.exportKey("raw", pair.publicKey);
+          const privJwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+          const profileKey = btoa(String.fromCharCode(...new Uint8Array(pubRaw)))
+            .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+          localStorage.setItem("modhub_account", JSON.stringify({ name, salt: b64(salt), hash, profileKey, profilePrivateKey: privJwk }));
           localStorage.setItem("modhub_session", JSON.stringify({ name, since: Date.now() }));
           return { exists: true, name, loggedIn: true };
         }
@@ -723,6 +1358,85 @@ window.addEventListener("DOMContentLoaded", () => {
         localStorage.removeItem("modhub_session");
         const account = readAccount();
         return { exists: Boolean(account), name: account?.name || null, loggedIn: false };
+      }
+      case "account.adminRequest": {
+        // Запрос прав админа: ядро само в сеть не ходит, поэтому
+        // открывает почтовый клиент или WhatsApp пользователя с
+        // готовым текстом. Одобрение — сертификат нашей подписью.
+        const account = readJsonSetting("modhub_account");
+        if (!account) throw new Error("Create a profile first");
+        // Старый профиль мог быть создан до ключа. Сделаем ключ сейчас.
+        // Без ключа сертификат админа не привязать.
+        let createdKey = false;
+        if (!account.profileKey) {
+          const pair = await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"]);
+          const pubRaw = await crypto.subtle.exportKey("raw", pair.publicKey);
+          account.profileKey = btoa(String.fromCharCode(...new Uint8Array(pubRaw)))
+            .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+          account.profilePrivateKey = await crypto.subtle.exportKey("jwk", pair.privateKey);
+          localStorage.setItem("modhub_account", JSON.stringify(account));
+          createdKey = true;
+        }
+        const plain = "Modhub admin request: " + account.name + "\nProfile key: " + account.profileKey;
+        const text = encodeURIComponent(plain);
+        const url = String(args[0] || "mail") === "whatsapp"
+          ? "https://wa.me/?text=" + text
+          : "mailto:ideafilm@muse.ai?subject=Modhub%20admin%20request&body=" + text;
+        return { url, name: account.name, profileKey: account.profileKey, text: plain, createdKey };
+      }
+      case "account.admin": {
+        // Админа назначаем только мы: сертификат — подпись нашего ключа
+        // под именем профиля. Список админов не нужен и не существует:
+        // ядро проверяет подпись, подделать её без закрытого ключа нельзя.
+        const account = readJsonSetting("modhub_account");
+        const session = readJsonSetting("modhub_session");
+        if (!account || !session || session.name !== account.name) throw new Error("Log in first");
+        let cert;
+        try { cert = JSON.parse(String(args[0] || "")); } catch { throw new Error("Paste the whole certificate"); }
+        if (!account.profileKey) throw new Error("This profile has no key. Create a new profile to request admin.");
+        if (cert.name !== account.name || cert.profileKey !== account.profileKey) {
+          throw new Error("This certificate belongs to another profile");
+        }
+        const ok = await verifyAdminCertificate(cert, MODHUB_PUBLIC_KEY);
+        if (!ok) throw new Error("This certificate is not signed by the Modhub key");
+        account.adminCert = cert;
+        localStorage.setItem("modhub_account", JSON.stringify(account));
+        return { role: "admin" };
+      }
+      case "admin.journal":
+      case "admin.resetPlugin":
+      case "admin.backup": {
+        const account = readJsonSetting("modhub_account");
+        const session = readJsonSetting("modhub_session");
+        if (!account || !session || session.name !== account.name || !account.adminCert) {
+          throw new Error("Admin only");
+        }
+        if (method === "admin.journal") return readJsonSetting("modhub_journal") || [];
+        if (method === "admin.resetPlugin") {
+          const targetId = String(args[0] || "");
+          for (const key of Object.keys(localStorage)) {
+            if (key.includes(targetId)) localStorage.removeItem(key);
+          }
+          const policy = readPolicy();
+          delete policy.overrides[targetId]; delete policy.quarantine[targetId];
+          savePolicy(policy);
+          const themeSettings = readThemeSettings();
+          if (themeSettings.plugins[targetId]) {
+            delete themeSettings.plugins[targetId];
+            saveThemeSettings(themeSettings);
+          }
+          journal("reset-plugin", targetId);
+          return true;
+        }
+        journal("backup", account.name);
+        return {
+          format: "modhub/backup", version: 1, exportedAt: new Date().toISOString(),
+          language: lang, theme: readThemeSettings(),
+          layout: readJsonSetting("modhub_layout"),
+          icons: readJsonSetting("modhub_icons"), pills: readJsonSetting("modhub_pills"),
+          plugins: getSavedPlugins().map((item) => item.manifest.id),
+          journal: readJsonSetting("modhub_journal") || [],
+        };
       }
       case "settings.list":
       case "settings.set":
@@ -742,6 +1456,12 @@ window.addEventListener("DOMContentLoaded", () => {
         if (!account || !session || session.name !== account.name) {
           throw new Error("Log in to your profile to change core settings");
         }
+        // Права плагинов на своей машине меняет только админ.
+        // Обычный пользователь видит матрицу, но не трогает её.
+        const isAdmin = Boolean(account.adminCert);
+        if (method === "settings.set" && !isAdmin) {
+          throw new Error("Only an admin can change plugin permissions on this machine");
+        }
         const policy = readPolicy();
         if (method === "settings.list") {
           return getSavedPlugins().map((item) => ({
@@ -749,6 +1469,7 @@ window.addEventListener("DOMContentLoaded", () => {
             name: pluginName(lang, item.manifest),
             version: item.manifest.version,
             signed: Boolean(item.signed),
+            canEdit: isAdmin, canQuarantine: true,
             quarantine: Boolean(policy.quarantine[item.manifest.id]),
             permissions: (item.manifest.permissions || []).map((name) => ({
               name, requested: true, granted: hasPermission(item, name),
@@ -778,6 +1499,7 @@ window.addEventListener("DOMContentLoaded", () => {
         // поэтому считаем то, что ядро реально видит, — вызовы, хранилище, время.
         const policy = readPolicy();
         const now = Date.now();
+        const isAdmin = Boolean(readJsonSetting("modhub_account")?.adminCert);
         return getSavedPlugins().map((item) => {
           const id = item.manifest.id;
           const win = pluginWindows.get(id);
@@ -796,6 +1518,7 @@ window.addEventListener("DOMContentLoaded", () => {
             name: pluginName(lang, item.manifest),
             version: item.manifest.version,
             signed: Boolean(item.signed),
+            canEdit: isAdmin,
             quarantine: Boolean(policy.quarantine[id]),
             running: Boolean(win),
             active: Boolean(win) && id === activePluginId,
@@ -887,15 +1610,24 @@ window.addEventListener("DOMContentLoaded", () => {
         }));
       case "showWindow": need("windows:manage"); await showPluginWindow(String(args[0])); return true;
       case "closeWindow": need("windows:manage"); await closePluginTab(String(args[0])); return true;
-      default: throw new Error(`Неизвестный вызов ядра: ${method}`);
+      default: throw new Error(`Unknown core call: ${method}`);
     }
   }
 
   window.addEventListener("message", async (event) => {
     const data = event.data;
-    if (!data || data.type !== "modhub-call") return;
+    if (!data) return;
     const win = [...pluginWindows.values()].find((item) => item.frame.contentWindow === event.source);
     if (!win) return;
+    if (data.type === "modhub-ready") {
+      win.ready = true;
+      for (const intent of win.pendingIntents || []) {
+        win.frame.contentWindow.postMessage({ type: "modhub-intent", ...intent }, "*");
+      }
+      win.pendingIntents = [];
+      return;
+    }
+    if (data.type !== "modhub-call") return;
     if (!win.stats) win.stats = { startedAt: Date.now(), calls: 0, lastCallAt: null };
     win.stats.calls += 1;
     win.stats.lastCallAt = Date.now();
@@ -908,9 +1640,15 @@ window.addEventListener("DOMContentLoaded", () => {
   });
 
   function pluginSandboxHtml(plugin) {
-    const rootStyle = getComputedStyle(document.documentElement);
-    const vars = ["--mh-bg", "--mh-card", "--mh-text", "--mh-muted", "--mh-border", "--mh-accent"]
-      .map((name) => `${name}:${rootStyle.getPropertyValue(name)}`).join(";");
+    const initialTheme = themeForPlugin(plugin);
+    const vars = [
+      `--mh-bg:${initialTheme.bg}`, `--mh-card:${initialTheme.card}`,
+      `--mh-text:${initialTheme.text}`, `--mh-muted:${initialTheme.muted}`,
+      `--mh-border:${initialTheme.border}`, `--mh-accent:${initialTheme.accent}`,
+      `--mh-on-accent:${initialTheme.onAccent}`,
+      `--mh-font-family:${initialTheme.fontFamily}`,
+      `--mh-font-size:${initialTheme.fontSize}px`,
+    ].join(";");
     let packStrings = {};
     try {
       const pack = JSON.parse(localStorage.getItem("modhub_lang_pack") || "null");
@@ -919,9 +1657,45 @@ window.addEventListener("DOMContentLoaded", () => {
     const bootstrap = `
       const __packStrings = ${JSON.stringify(packStrings)};
       let seq = 0; const pending = new Map();
+      let __theme = {};
+      const __themeHandlers = [];
+      let __intentHandler = null;
+      const __intentQueue = [];
+      function __applyTheme(theme) {
+        if (!theme || typeof theme !== "object") return;
+        const fontFace = theme.fontFace;
+        __theme = { ...theme };
+        delete __theme.fontFace;
+        const root = document.documentElement.style;
+        root.setProperty("--mh-bg", __theme.bg);
+        root.setProperty("--mh-card", __theme.card);
+        root.setProperty("--mh-text", __theme.text);
+        root.setProperty("--mh-muted", __theme.muted);
+        root.setProperty("--mh-border", __theme.border);
+        root.setProperty("--mh-accent", __theme.accent);
+        root.setProperty("--mh-on-accent", __theme.onAccent);
+        root.setProperty("--mh-font-family", __theme.fontFamily);
+        root.setProperty("--mh-font-size", __theme.fontSize + "px");
+        document.body.style.background = "var(--mh-bg)";
+        document.body.style.color = "var(--mh-text)";
+        document.body.style.fontFamily = "var(--mh-font-family)";
+        document.body.style.fontSize = "var(--mh-font-size)";
+        if (fontFace && fontFace.name && fontFace.dataUrl) {
+          const face = new FontFace(fontFace.name, "url(" + fontFace.dataUrl + ")");
+          face.load().then(() => document.fonts.add(face)).catch(() => {});
+        }
+        for (const fn of __themeHandlers) { try { fn({ ...__theme }); } catch {} }
+      }
       addEventListener("message", (event) => {
         const data = event.data;
-        if (!data || data.type !== "modhub-result") return;
+        if (!data) return;
+        if (data.type === "modhub-theme") { __applyTheme(data.theme); return; }
+        if (data.type === "modhub-intent") {
+          if (__intentHandler) __intentHandler(data);
+          else __intentQueue.push(data);
+          return;
+        }
+        if (data.type !== "modhub-result") return;
         const item = pending.get(data.id); if (!item) return;
         pending.delete(data.id);
         if (data.error) item.reject(new Error(data.error)); else item.resolve(data.result);
@@ -930,12 +1704,33 @@ window.addEventListener("DOMContentLoaded", () => {
         const id = ++seq; pending.set(id, { resolve, reject });
         parent.postMessage({ type: "modhub-call", id, method, args }, "*");
       });
-      const ModHub = {
+      const Modhub = window.ModHub = {
         lang: ${JSON.stringify(lang)},
         t: (key, fallback) => __packStrings[key] || fallback,
         body: document.body,
         storage: { get: (key, fallback) => call("storage.get", key, fallback), set: (key, value) => call("storage.set", key, value) },
         openPage: (url) => call("openPage", url),
+        intent: {
+          open: (service, payload) => call("intent.open", service, payload),
+          probe: (service) => call("intent.probe", service),
+          admin: (cert) => call("account.admin", cert),
+          adminRequest: (channel) => call("account.adminRequest", channel),
+          journal: () => call("admin.journal"),
+          resetPlugin: (id) => call("admin.resetPlugin", id),
+          backup: () => call("admin.backup"),
+          languages: () => call("language.list"),
+          setLanguage: (code) => call("language.set", code),
+          languageOff: () => call("language.off"),
+          services: () => call("intent.services"),
+          call: (service, method, data) => call("intent.call", service, method, data),
+          result: (requestId, payload) => call("intent.result", requestId, payload),
+          pending: () => call("intent.pending"),
+          onIntent: (fn) => {
+            __intentHandler = fn;
+            while (__intentQueue.length) fn(__intentQueue.shift());
+          },
+          onResult: (fn) => addEventListener("message", (e) => { if (e.data?.type === "modhub-intent-result") fn(e.data); }),
+        },
         closePage: () => call("closePage"),
         download: async (filename, blob) => {
           const buffer = new Uint8Array(await blob.arrayBuffer());
@@ -943,9 +1738,27 @@ window.addEventListener("DOMContentLoaded", () => {
           for (let i = 0; i < buffer.length; i += 8192) binary += String.fromCharCode(...buffer.subarray(i, i + 8192));
           return call("download", filename, btoa(binary), blob.type || "application/octet-stream");
         },
+        theme: () => ({ ...__theme }),
+        onTheme: (fn) => { __themeHandlers.push(fn); },
+        themeSettings: () => call("theme.settings.get"),
+        setThemeSettings: (settings) => call("theme.settings.set", settings),
+        updateTheme: (target, patch) => call("theme.update", target, patch),
+        resetTheme: (target) => call("theme.reset", target),
         getTheme: () => call("getTheme"), setTheme: (theme) => call("setTheme", theme),
         getLayout: () => call("getLayout"), setLayout: (layout) => call("setLayout", layout),
+        getIcons: () => call("getIcons"), setIcons: (icons) => call("setIcons", icons),
+        getPills: () => call("getPills"), setPills: (pills) => call("setPills", pills),
+        fonts: () => call("fonts.list"),
+        addFont: (name, dataUrl) => call("fonts.add", name, dataUrl),
+        removeFont: (name) => call("fonts.remove", name),
+        getDesktopFont: () => call("fonts.desktop.get"),
+        setDesktopFont: (name, size) => call("fonts.desktop.set", name, size),
         getProfile: () => call("getProfile"), applyProfile: (profile) => call("applyProfile", profile),
+        profileData: {
+          list: () => call("profile.dataList"),
+          exportData: (pluginIds) => call("profile.exportData", pluginIds),
+          importData: (data) => call("profile.importData", data),
+        },
         windows: () => call("windows"), showWindow: (id) => call("showWindow", id), closeWindow: (id) => call("closeWindow", id),
         stats: { list: () => call("stats.list") },
         account: {
@@ -969,11 +1782,13 @@ window.addEventListener("DOMContentLoaded", () => {
           close: () => call("peer.close"),
         },
       };
+      __applyTheme(${JSON.stringify(initialTheme)});
+      parent.postMessage({ type: "modhub-ready" }, "*");
       (async () => { ${plugin.code} })().catch((err) => { document.body.textContent = "Plugin error: " + err.message; });
     `;
     return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">
-      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; form-action 'none'">
-      <style>:root{${vars}} body{margin:0;padding:24px;box-sizing:border-box;font-family:system-ui,sans-serif;background:var(--mh-bg);color:var(--mh-text)}</style>
+      <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'">
+      <style>:root{${vars}} html,body{height:100%} body{margin:0;padding:24px;box-sizing:border-box;overflow:auto;font-family:var(--mh-font-family);font-size:var(--mh-font-size);background:var(--mh-bg);color:var(--mh-text)}</style>
       </head><body><script>${bootstrap.replaceAll("</script", "<\\/script")}<\/script></body></html>`;
   }
 
@@ -996,9 +1811,43 @@ window.addEventListener("DOMContentLoaded", () => {
     showPluginWindow(plugin.manifest.id);
   }
 
+  // Открыть плагин с поручением: уже открытому — сообщением, новому —
+  // через pending, который плагин забирает один раз при старте.
+  function openPluginWithIntent(plugin, service, payload, requestId, from) {
+    const intent = {
+      requestId: requestId || ("intent-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8)),
+      service, payload: payload || {}, from: from || "core",
+    };
+    const existing = pluginWindows.get(plugin.manifest.id);
+    if (existing) {
+      openPlugin(plugin);
+      if (existing.ready) {
+        existing.frame.contentWindow.postMessage({ type: "modhub-intent", ...intent }, "*");
+      } else {
+        (existing.pendingIntents = existing.pendingIntents || []).push(intent);
+      }
+      return intent;
+    }
+    localStorage.setItem("modhub_intent_" + plugin.manifest.id, JSON.stringify(intent));
+    openPlugin(plugin);
+    return intent;
+  }
+
+  // Ярлык рабочего стола — только у приложений. Фоновые службы
+  // (hidden в паспорте, например языковые пакеты со службой language)
+  // на холсте не показываются: они живут в каталоге, Профиле и
+  // переключаются через свой плагин, например Translator.
+  // Служба language проверяется отдельно: пакеты, установленные до
+  // флага hidden, тоже должны уйти со стола.
+  function isDesktopPlugin(plugin) {
+    const manifest = plugin.manifest || {};
+    return manifest.hidden !== true && !(manifest.services || []).includes("language");
+  }
+
   function renderPlugins() {
+    const customIcons = readJsonSetting("modhub_icons") || {};
     canvasPlugins.innerHTML = "";
-    for (const plugin of getSavedPlugins()) {
+    for (const plugin of getSavedPlugins().filter(isDesktopPlugin)) {
       const wrap = document.createElement("div");
       wrap.className = "canvas-plugin-wrap";
       const card = document.createElement("button");
@@ -1007,7 +1856,7 @@ window.addEventListener("DOMContentLoaded", () => {
       card.title = `${plugin.manifest.id} v${plugin.manifest.version}\n${describePermissions(plugin.grantedPermissions || [])}`;
       const icon = document.createElement("span");
       icon.className = "icon";
-      icon.textContent = plugin.manifest.icon || "🧩";
+      icon.textContent = customIcons[plugin.manifest.id] || plugin.manifest.icon || "🧩";
       const name = document.createElement("span");
       name.className = "canvas-plugin-name";
       name.textContent = pluginName(lang, plugin.manifest);
@@ -1029,7 +1878,7 @@ window.addEventListener("DOMContentLoaded", () => {
       removeBtn.setAttribute("aria-label", removeBtn.title);
       removeBtn.onclick = (event) => {
         event.stopPropagation();
-        if (!confirm(`Удалить плагин «${plugin.manifest.name}»?`)) return;
+        if (!confirm(fill(t(lang, "removePluginConfirm"), { name: plugin.manifest.name }))) return;
         savePlugins(getSavedPlugins().filter((item) => item.manifest.id !== plugin.manifest.id));
         resetPluginSettings(plugin.manifest.id);
         renderPlugins();
@@ -1043,7 +1892,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const plugins = getSavedPlugins();
     const missing = missingDependencies(plugin, plugins);
     if (missing.length) {
-      alert(`Плагину не хватает зависимостей: ${missing.join(", ")}. Установите их первыми.`);
+      alert(fill(t(lang, "missingDeps"), { list: missing.join(", ") }));
       return false;
     }
     const existing = plugins.findIndex((item) => item.manifest.id === plugin.manifest.id);
@@ -1059,19 +1908,19 @@ window.addEventListener("DOMContentLoaded", () => {
     const trust = await verifyPluginSignature(pkg, MODHUB_PUBLIC_KEY);
     candidate.signed = trust === "signed";
     const trustLine = trust === "signed"
-      ? "✅ Подписан ModHub: протестировано, вирусов нет, баги исправим."
+      ? t(lang, "signedLine")
       : trust === "invalid"
-        ? "⛔ Подпись не сходится: плагин изменён после подписи или подписан чужим ключом."
-        : "⚠️ Без подписи ModHub: установка на ваш риск.";
+        ? t(lang, "invalidLine")
+        : t(lang, "unsignedLine");
     const ok = confirm(
-      `Установить «${candidate.manifest.name}» v${candidate.manifest.version}?\n` +
-      `${candidate.manifest.description}\n\n${trustLine}\n\nПросит доступ:\n` +
+      `${fill(t(lang, "installConfirm"), { name: candidate.manifest.name, version: candidate.manifest.version })}\n` +
+      `${candidate.manifest.description}\n\n${trustLine}\n\n${t(lang, "requestsAccess")}\n` +
       `${describePermissions(candidate.manifest.permissions)}`,
     );
     if (!ok) return false;
     if (installPlugin(candidate)) {
       installSheet.classList.add("hidden");
-      alert(`Плагин «${candidate.manifest.name}» установлен.`);
+      alert(fill(t(lang, "pluginInstalled"), { name: candidate.manifest.name }));
       return true;
     }
     return false;
@@ -1158,7 +2007,7 @@ window.addEventListener("DOMContentLoaded", () => {
             const pkg = await pkgResponse.json();
             if (await confirmAndInstallPackage(pkg)) renderCatalog();
           } catch (err) {
-            alert("Не удалось установить плагин из каталога:\n" + err.message);
+            alert(fill(t(lang, "couldNotInstallCatalog"), { error: err.message }));
           }
         };
           actions.appendChild(installBtn);
@@ -1169,7 +2018,7 @@ window.addEventListener("DOMContentLoaded", () => {
           deleteBtn.className = "btn-delete";
           deleteBtn.textContent = t(lang, "remove");
           deleteBtn.onclick = () => {
-            if (!confirm(`Удалить плагин «${entry.name}»?`)) return;
+            if (!confirm(fill(t(lang, "removePluginConfirm"), { name: entry.name }))) return;
             savePlugins(getSavedPlugins().filter((plugin) => plugin.manifest.id !== entry.id));
             resetPluginSettings(entry.id);
             renderPlugins();
@@ -1209,9 +2058,9 @@ window.addEventListener("DOMContentLoaded", () => {
           if (file.name.toLowerCase().endsWith(".js")) {
             plugin = normalizeLegacyPlugin(file.name, String(reader.result));
             const ok = confirm(
-              `«${plugin.manifest.name}» — старый плагин без паспорта и без подписи.\n\n` +
-              `Он просит доступ:\n${describePermissions(plugin.manifest.permissions)}\n\n` +
-              "Установка на ваш риск. Продолжить?",
+              `${fill(t(lang, "legacyPlugin"), { name: plugin.manifest.name })}\n\n` +
+              `${t(lang, "requestsAccess")}\n${describePermissions(plugin.manifest.permissions)}\n\n` +
+              t(lang, "installAtRisk"),
             );
             if (!ok) return;
           } else {
@@ -1221,10 +2070,10 @@ window.addEventListener("DOMContentLoaded", () => {
           }
           if (installPlugin(plugin)) {
             installSheet.classList.add("hidden");
-            alert(`Плагин «${plugin.manifest.name}» установлен.`);
+            alert(fill(t(lang, "pluginInstalled"), { name: plugin.manifest.name }));
           }
         } catch (err) {
-          alert("Не удалось установить плагин:\n" + err.message);
+          alert(fill(t(lang, "couldNotInstall"), { error: err.message }));
         }
       };
       reader.readAsText(file);
@@ -1247,6 +2096,48 @@ window.addEventListener("DOMContentLoaded", () => {
     renderCatalog();
     installSheet.classList.remove("hidden");
   }
+  // «Создать…»: плагин объявляет в паспорте creates, ядро строит
+  // подменю только из установленных. Нет плагина — нет пункта.
+  // Старые установленные плагины без creates узнаются по службам.
+  function createEntries() {
+    const fallback = {
+      "text-editor": ["createDocument", "📄"],
+      "image-editor": ["createDrawing", "🎨"],
+      "video-editor": ["createVideo", "🎬"],
+      "film-studio": ["createVideo", "🎬"],
+    };
+    const labelKeys = { Document: "createDocument", Drawing: "createDrawing", Video: "createVideo" };
+    const entries = [];
+    const seen = new Set();
+    for (const plugin of getSavedPlugins()) {
+      const declared = Array.isArray(plugin.manifest.creates) ? plugin.manifest.creates : [];
+      const items = declared.length
+        ? declared.map((item) => ({
+            service: item.service,
+            label: labelKeys[item.label] ? t(lang, labelKeys[item.label]) : item.label,
+            icon: item.icon || "➕",
+          }))
+        : (plugin.manifest.services || [])
+            .filter((service) => fallback[service])
+            .map((service) => ({
+              service,
+              label: t(lang, fallback[service][0]),
+              icon: fallback[service][1],
+            }));
+      for (const item of items) {
+        const key = plugin.manifest.id + ":" + item.service;
+        if (!item.service || seen.has(key)) continue;
+        seen.add(key);
+        entries.push({ plugin, ...item });
+      }
+    }
+    return entries;
+  }
+  function positionContextMenu(x, y) {
+    const rect = contextMenu.getBoundingClientRect();
+    contextMenu.style.left = Math.max(8, Math.min(x, window.innerWidth - rect.width - 8)) + "px";
+    contextMenu.style.top = Math.max(8, Math.min(y, window.innerHeight - rect.height - 8)) + "px";
+  }
   function showContextMenu(x, y) {
     contextMenu.textContent = "";
     // Пункт меню появляется только после установки соответствующего плагина:
@@ -1254,7 +2145,49 @@ window.addEventListener("DOMContentLoaded", () => {
     const installed = new Set(getSavedPlugins().map((item) => item.manifest.id));
     const entries = [["🛟", "ctxHelp", "modhub.help"], ["🎨", "ctxAppearance", "modhub.appearance"], ["⚙️", "ctxSettings", "modhub.profile"]]
       .filter(([, , id]) => installed.has(id));
-    if (!entries.length) return;
+    const creators = createEntries();
+    if (creators.length) {
+      const createItem = document.createElement("button");
+      createItem.type = "button";
+      createItem.className = "context-item";
+      createItem.setAttribute("aria-haspopup", "true");
+      createItem.setAttribute("aria-expanded", "false");
+      const submenu = document.createElement("div");
+      submenu.className = "context-submenu";
+      const setOpen = (open) => {
+        submenu.classList.toggle("open", open);
+        createItem.setAttribute("aria-expanded", String(open));
+        createItem.textContent = `➕ ${t(lang, "ctxCreate")} ${open ? "▾" : "▸"}`;
+        positionContextMenu(x, y);
+      };
+      createItem.textContent = `➕ ${t(lang, "ctxCreate")} ▸`;
+      createItem.addEventListener("click", () => setOpen(!submenu.classList.contains("open")));
+      createItem.addEventListener("mouseenter", () => setOpen(true));
+      for (const entry of creators) {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = "context-item";
+        item.textContent = `${entry.icon} ${entry.label}`;
+        item.title = pluginName(lang, entry.plugin.manifest);
+        item.addEventListener("click", () => {
+          contextMenu.classList.add("hidden");
+          openPluginWithIntent(entry.plugin, entry.service, { new: true, create: entry.service });
+        });
+        submenu.appendChild(item);
+      }
+      contextMenu.append(createItem, submenu);
+    }
+    // «Обновить» — функция ядра, есть всегда: перерисовывает стол и иконки.
+    const refreshItem = document.createElement("button");
+    refreshItem.type = "button";
+    refreshItem.className = "context-item";
+    refreshItem.textContent = `🔄 ${t(lang, "ctxRefresh")}`;
+    refreshItem.addEventListener("click", () => {
+      contextMenu.classList.add("hidden");
+      renderPlugins();
+      renderPluginTabs();
+    });
+    contextMenu.appendChild(refreshItem);
     for (const [icon, key, id] of entries) {
       const item = document.createElement("button");
       item.type = "button";
@@ -1264,9 +2197,7 @@ window.addEventListener("DOMContentLoaded", () => {
       contextMenu.appendChild(item);
     }
     contextMenu.classList.remove("hidden");
-    const rect = contextMenu.getBoundingClientRect();
-    contextMenu.style.left = Math.min(x, window.innerWidth - rect.width - 8) + "px";
-    contextMenu.style.top = Math.min(y, window.innerHeight - rect.height - 8) + "px";
+    positionContextMenu(x, y);
   }
   canvasEl.addEventListener("contextmenu", (event) => {
     event.preventDefault();
@@ -1308,7 +2239,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const saved = readJsonSetting("modhub_open_windows");
     if (!saved || !Array.isArray(saved.ids) || !saved.ids.length) return;
     const installed = new Map(getSavedPlugins().map((item) => [item.manifest.id, item]));
-    const ids = saved.ids.filter((id) => installed.has(id));
+    const ids = saved.ids.filter((id) => installed.has(id) && isDesktopPlugin(installed.get(id)));
     if (!ids.length) { persistOpenWindows(); return; }
     for (const id of ids) openPlugin(installed.get(id));
     const active = ids.includes(saved.active) ? saved.active : ids.at(-1);

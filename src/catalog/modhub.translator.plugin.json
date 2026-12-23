@@ -1,0 +1,20 @@
+{
+  "manifest": {
+    "id": "modhub.translator",
+    "name": "Translator",
+    "version": "0.1.3",
+    "description": "Translate Modhub. Pick a language. Switch fast. One button back to English.",
+    "icon": "🌐",
+    "category": "programs",
+    "permissions": [
+      "storage:own"
+    ],
+    "services": [
+      "translator"
+    ],
+    "dependsOn": [],
+    "theme": true
+  },
+  "code": "\nconst body = Modhub.body;\ndocument.documentElement.style.height = \"100%\";\nbody.style.cssText = \"display:flex;flex-direction:column;gap:14px;align-items:stretch;padding:24px 28px;font-family:var(--mh-font-family);background:var(--mh-bg);color:var(--mh-text);font-size:var(--mh-font-size);height:100%;box-sizing:border-box;overflow:auto\";\nconst title = document.createElement(\"h2\");\ntitle.textContent = \"🌐 \" + Modhub.t(\"translator\", \"Translator\");\nconst note = document.createElement(\"p\");\nnote.textContent = Modhub.t(\"translatorNote\", \"All plugins speak simple English. I translate in the background.\");\nnote.style.cssText = \"color:var(--mh-muted);text-align:center;width:100%;margin:0\";\nconst off = document.createElement(\"button\");\noff.type = \"button\";\noff.textContent = \"🇬🇧 \" + Modhub.t(\"backToEnglish\", \"Back to native English\");\noff.style.cssText = \"padding:12px 22px;border:none;border-radius:999px;background:#c62828;color:#fff;font-weight:700;cursor:pointer;font-size:16px;align-self:center\";\noff.onclick = async () => { await Modhub.intent.languageOff(); status.textContent = \"✅ English\"; };\nconst status = document.createElement(\"p\");\nconst grid = document.createElement(\"div\");\ngrid.style.cssText = \"display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:100%\";\nconst LANGS = [[\"ru\",\"🇷🇺 RUS\"],[\"uk\",\"🇺🇦 UKR\"],[\"he\",\"🇮🇱 HEB\"],[\"es\",\"🇪🇸 ESP\"],[\"de\",\"🇩🇪 DEU\"],[\"fr\",\"🇫🇷 FRA\"],[\"pt\",\"🇵🇹 POR\"],[\"it\",\"🇮🇹 ITA\"],[\"pl\",\"🇵🇱 POL\"],[\"nl\",\"🇳🇱 NLD\"],[\"tr\",\"🇹🇷 TUR\"],[\"ar\",\"🇸🇦 ARA\"],[\"fa\",\"🇮🇷 FAS\"],[\"hi\",\"🇮🇳 HIN\"],[\"bn\",\"🇧🇩 BEN\"],[\"ur\",\"🇵🇰 URD\"],[\"zh\",\"🇨🇳 ZHO\"],[\"ja\",\"🇯🇵 JPN\"],[\"ko\",\"🇰🇷 KOR\"],[\"vi\",\"🇻🇳 VIE\"],[\"th\",\"🇹🇭 THA\"],[\"id\",\"🇮🇩 IND\"],[\"ms\",\"🇲🇾 MSA\"],[\"sw\",\"🇰🇪 SWA\"]];\nLANGS.forEach(([code, label]) => {\n  const b = document.createElement(\"button\");\n  b.type = \"button\"; b.textContent = label;\n  b.style.cssText = \"padding:12px 6px;border-radius:14px;border:1px solid var(--mh-border);background:var(--mh-card);cursor:pointer;font-size:15px\";\n  b.onclick = async () => { await Modhub.intent.setLanguage(code); status.textContent = \"✅ \" + label; };\n  grid.appendChild(b);\n});\nbody.append(title, note, off, grid, status);\n",
+  "signature": "0JCzgS_dbXGo71loDno1xnt0De4JXg7OS5CD8vZ5oLebUpHnInCA-bpcrSqzs8K5Q3C9XA47ayforOWf8AW1Aw"
+}

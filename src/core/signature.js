@@ -1,4 +1,4 @@
-// Подпись плагина: печать мастера ModHub.
+// Подпись плагина: печать мастера Modhub.
 // Подпись считается от паспорта и кода. Изменили хоть букву — не сойдётся.
 // Проверка работает офлайн публичным ключом, зашитым в ядро (trust.js).
 
@@ -12,6 +12,15 @@ export function canonicalPluginPayload(pkg) {
     permissions: [...(manifest.permissions || [])].sort(),
     services: [...(manifest.services || [])].sort(),
     dependsOn: [...(manifest.dependsOn || [])].sort(),
+    // hidden входит в подпись, только когда он true: у старых подписанных
+    // плагинов поля нет, и их подписи остаются верными.
+    ...(manifest.hidden === true ? { hidden: true } : {}),
+    ...(manifest.theme === true ? { theme: true } : {}),
+    ...(Array.isArray(manifest.creates) && manifest.creates.length
+      ? { creates: manifest.creates.map((item) => ({
+          service: item.service, label: item.label, icon: item.icon || "➕",
+        })) }
+      : {}),
     code: pkg.code,
   });
 }
@@ -49,7 +58,7 @@ export async function verifyPluginSignature(pkg, publicKeyBase64Url) {
   }
 }
 
-// Подпись манифеста обновления ядра тем же ключом ModHub.
+// Подпись манифеста обновления ядра тем же ключом Modhub.
 export function canonicalUpdatePayload(update) {
   return JSON.stringify({
     version: update.version,
@@ -66,4 +75,23 @@ export async function verifyUpdateSignature(update, publicKeyBase64Url) {
       new TextEncoder().encode(canonicalUpdatePayload(update)));
     return ok ? "signed" : "invalid";
   } catch { return "invalid"; }
+}
+
+// Сертификат админа: автор подписывает связку роль+имя+ключ профиля+номер.
+// Переслать сертификат бесполезно: он работает только с закрытым ключом
+// того профиля, для которого выдан.
+export function canonicalAdminPayload(cert) {
+  return JSON.stringify({
+    role: "admin", name: cert.name, profileKey: cert.profileKey, serial: cert.serial,
+  });
+}
+export async function verifyAdminCertificate(cert, publicKeyBase64Url) {
+  if (!cert || !cert.signature || !publicKeyBase64Url) return false;
+  try {
+    const key = await crypto.subtle.importKey("raw", base64UrlToBytes(publicKeyBase64Url),
+      { name: "Ed25519" }, false, ["verify"]);
+    return await crypto.subtle.verify({ name: "Ed25519" }, key,
+      base64UrlToBytes(cert.signature),
+      new TextEncoder().encode(canonicalAdminPayload(cert)));
+  } catch { return false; }
 }
